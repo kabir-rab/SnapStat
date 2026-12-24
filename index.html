@@ -66,7 +66,7 @@
       background: rgba(15,23,42,0.85);
       color: var(--text);
       font-weight: 800;
-      font-size: 1rem;
+      font-size: 0.9rem;
       display: grid; place-items: center;
       cursor: pointer;
     }
@@ -371,6 +371,66 @@
       gap: 8px;
     }
 
+    /* Debug Console Drawer */
+    .console-panel {
+      margin-top: 12px;
+      background: #020617;
+      border: 1px solid rgba(56,189,248,0.3);
+      border-radius: 14px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .console-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      background: #0f172a;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.75rem;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      color: var(--accent);
+      cursor: pointer;
+    }
+    .console-actions {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .console-mini-btn {
+      background: rgba(255,255,255,0.08);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 0.65rem;
+      font-weight: 800;
+      padding: 3px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .console-body {
+      max-height: 180px;
+      overflow-y: auto;
+      padding: 8px 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.7rem;
+      line-height: 1.45;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    .console-body.collapsed { display: none; }
+    .log-entry {
+      padding: 3px 0;
+      border-bottom: 1px solid rgba(255,255,255,0.05);
+      word-break: break-word;
+    }
+    .log-time { color: #64748b; margin-right: 6px; }
+    .log-info { color: #93c5fd; }
+    .log-ok { color: #86efac; }
+    .log-warn { color: #fde047; }
+    .log-err { color: #fca5a5; font-weight: 700; }
+
     /* Modals */
     .modal-backdrop {
       position: fixed; inset: 0;
@@ -449,6 +509,7 @@
       <div style="display:flex; gap:8px;">
         <button class="icon-btn" id="btnHome" title="Lobby" style="display:none;">⌂</button>
         <button class="icon-btn" id="btnInvite" title="QR Invite" style="display:none;">QR</button>
+        <button class="icon-btn" id="btnToggleLog" title="Console">&gt;_</button>
         <button class="icon-btn" id="btnRules" title="Rules">?</button>
       </div>
     </header>
@@ -535,6 +596,19 @@
         <button class="btn btn-primary" id="btnNextRound" style="display:none;">NEXT CARD</button>
       </div>
     </section>
+
+    <!-- LIVE DEBUG CONSOLE -->
+    <section class="console-panel" id="consolePanel">
+      <div class="console-header" id="consoleHeader">
+        <span>CONSOLE LOG (<span id="logCount">0</span>)</span>
+        <div class="console-actions">
+          <button class="console-mini-btn" id="btnCopyLog" type="button">COPY</button>
+          <button class="console-mini-btn" id="btnClearLog" type="button">CLEAR</button>
+          <span id="consoleChevron">▼</span>
+        </div>
+      </div>
+      <div class="console-body" id="consoleBody"></div>
+    </section>
   </div>
 
   <!-- RULES MODAL -->
@@ -564,6 +638,93 @@
   <div class="toast" id="toast"></div>
 
   <script>
+    // ---------- LIVE CONSOLE LOGGER ----------
+    const logs = [];
+    const $ = (id) => document.getElementById(id);
+
+    function logMsg(level, message, detail = null) {
+      const ts = new Date().toLocaleTimeString([], { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      let detailStr = "";
+      if (detail !== null && detail !== undefined) {
+        if (detail instanceof Error) {
+          detailStr = ` | ${detail.name}: ${detail.message}`;
+          if (detail.stack) detailStr += ` | stack: ${detail.stack.split("\n").slice(0, 2).join(" ")}`;
+        } else if (typeof detail === "object") {
+          try { detailStr = ` | ${JSON.stringify(detail)}`; } catch { detailStr = ` | ${String(detail)}`; }
+        } else {
+          detailStr = ` | ${String(detail)}`;
+        }
+      }
+      const fullLine = `[${ts}] [${level.toUpperCase()}] ${message}${detailStr}`;
+      logs.push(fullLine);
+
+      const body = $("consoleBody");
+      if (body) {
+        const div = document.createElement("div");
+        div.className = `log-entry log-${level}`;
+        div.innerHTML = `<span class="log-time">${ts}</span>${escapeHtml(message + detailStr)}`;
+        body.appendChild(div);
+        body.scrollTop = body.scrollHeight;
+      }
+      const countEl = $("logCount");
+      if (countEl) countEl.textContent = String(logs.length);
+
+      if (level === "err") console.error(fullLine);
+      else if (level === "warn") console.warn(fullLine);
+      else console.log(fullLine);
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    // Catch global errors & unhandled promise rejections
+    window.addEventListener("error", (e) => {
+      logMsg("err", "Global error", `${e.message} (${e.filename}:${e.lineno})`);
+    });
+    window.addEventListener("unhandledrejection", (e) => {
+      logMsg("err", "Unhandled rejection", e.reason);
+    });
+
+    // Console controls
+    let consoleOpen = true;
+    function toggleConsole(forceState) {
+      consoleOpen = typeof forceState === "boolean" ? forceState : !consoleOpen;
+      $("consoleBody").classList.toggle("collapsed", !consoleOpen);
+      $("consoleChevron").textContent = consoleOpen ? "▼" : "▲";
+    }
+    $("consoleHeader").addEventListener("click", (e) => {
+      if (e.target.closest("button")) return;
+      toggleConsole();
+    });
+    $("btnToggleLog").addEventListener("click", () => toggleConsole());
+    $("btnClearLog").addEventListener("click", (e) => {
+      e.stopPropagation();
+      logs.length = 0;
+      $("consoleBody").innerHTML = "";
+      $("logCount").textContent = "0";
+      logMsg("info", "Console cleared");
+    });
+    $("btnCopyLog").addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const text = logs.join("\n") || "(empty)";
+      try {
+        await navigator.clipboard.writeText(text);
+        toast("Console log copied!");
+      } catch {
+        toast("Select log text manually to copy");
+      }
+    });
+
+    // Boot diagnostics
+    logMsg("info", "SnapStat loaded", {
+      url: location.href,
+      protocol: location.protocol,
+      online: navigator.onLine,
+      hasCryptoSubtle: !!(window.crypto && window.crypto.subtle),
+      hasWebRTC: typeof window.RTCPeerConnection === "function"
+    });
+
     // ---------- DECK DEFINITIONS (108 UNIQUE CARDS EACH) ----------
     const DECK_META = {
       rl: {
@@ -660,8 +821,7 @@
     let chosenStat = null;
     let lastWinner = null; // "me" | "opp" | "tie"
 
-    // ---------- ELEMENTS ----------
-    const $ = (id) => document.getElementById(id);
+    // ---------- TOAST ----------
     const toast = (msg) => {
       const el = $("toast");
       el.textContent = msg;
@@ -687,6 +847,7 @@
       tile.addEventListener("click", () => {
         selectedDeck = tile.dataset.deck;
         updateFan();
+        logMsg("info", "Selected deck", DECK_META[selectedDeck].name);
       });
     });
 
@@ -699,7 +860,10 @@
     }
 
     $("btnHome").addEventListener("click", () => {
-      if (p2pRoom && p2pRoom.leave) p2pRoom.leave();
+      if (p2pRoom && p2pRoom.leave) {
+        logMsg("info", "Leaving P2P room", roomId);
+        p2pRoom.leave();
+      }
       p2pRoom = null; sendAction = null;
       showView("lobby");
     });
@@ -720,14 +884,18 @@
       try {
         if (window.QRCode) {
           new QRCode(box, { text: url, width: 196, height: 196, correctLevel: QRCode.CorrectLevel.M });
+          logMsg("ok", "QR generated via QRCode.js");
           return;
         }
-      } catch (e) {}
+      } catch (e) {
+        logMsg("warn", "QRCode.js failed, using image fallback", e);
+      }
       const img = document.createElement("img");
       img.width = 196; img.height = 196;
       img.alt = "QR Code";
       img.src = `https://api.qrserver.com/v1/create-qr-code/?size=196x196&data=${encodeURIComponent(url)}`;
       box.appendChild(img);
+      logMsg("info", "QR generated via fallback image API");
     }
 
     $("btnInvite").addEventListener("click", () => $("qrModal").classList.add("open"));
@@ -737,8 +905,10 @@
       try {
         await navigator.clipboard.writeText(url);
         toast("Invite link copied!");
-      } catch {
+        logMsg("ok", "Copied invite link", url);
+      } catch (e) {
         toast(url);
+        logMsg("warn", "Clipboard blocked", e);
       }
     });
 
@@ -755,6 +925,7 @@
       chosenStat = null;
       lastWinner = null;
       $("oppLabel").textContent = mode === "bot" ? "BOT" : "RIVAL";
+      logMsg("ok", "Match started", { mode, deckId, seed, isHost: hostPlayer, myCards: myDeck.length });
       showView("arena");
       renderArena();
     }
@@ -849,6 +1020,7 @@
       if (myVal > oppVal) { lastWinner = "me"; myTurn = true; }
       else if (oppVal > myVal) { lastWinner = "opp"; myTurn = false; }
       else { lastWinner = "tie"; }
+      logMsg("info", `Round revealed (${DECK_META[selectedDeck].stats[idx]})`, { myVal, oppVal, winner: lastWinner });
       renderArena();
       if (broadcast && sendAction) {
         sendAction({ type: "PICK", idx });
@@ -894,37 +1066,107 @@
       roomId = targetRoom.toUpperCase();
       location.hash = `#room=${roomId}`;
       $("roomCodeDisplay").textContent = roomId;
-      renderQR(`${location.origin}${location.pathname}#room=${roomId}`);
+      const inviteUrl = `${location.origin}${location.pathname}#room=${roomId}`;
+      renderQR(inviteUrl);
       if (hostFlag) $("qrModal").classList.add("open");
 
+      logMsg("info", hostFlag ? "Creating room…" : "Joining room…", { roomId, url: inviteUrl });
+
       if (location.protocol === "file:") {
-        $("p2pStatus").textContent = "Local file mode: host on GitHub Pages (HTTPS) for live WebRTC QR play.";
+        const msg = "Blocked on file:// protocol. Upload index.html to GitHub Pages (https://) for live WebRTC.";
+        $("p2pStatus").textContent = msg;
+        logMsg("err", msg);
         toast("Upload to GitHub Pages for live P2P");
+        return;
+      }
+      if (!window.crypto || !window.crypto.subtle) {
+        const msg = "WebCrypto (crypto.subtle) is unavailable. Page must be served over HTTPS (or localhost).";
+        $("p2pStatus").textContent = msg;
+        logMsg("err", msg);
+        return;
+      }
+      if (typeof window.RTCPeerConnection !== "function") {
+        const msg = "WebRTC (RTCPeerConnection) is not supported or is disabled in this browser.";
+        $("p2pStatus").textContent = msg;
+        logMsg("err", msg);
+        return;
+      }
+
+      const cdnUrls = [
+        "https://esm.run/trystero",
+        "https://cdn.jsdelivr.net/npm/trystero/+esm"
+      ];
+      let trysteroMod = null;
+      for (const cdn of cdnUrls) {
+        try {
+          logMsg("info", "Importing Trystero module…", cdn);
+          trysteroMod = await import(cdn);
+          logMsg("ok", "Trystero loaded successfully", cdn);
+          break;
+        } catch (impErr) {
+          logMsg("err", `Failed to import from ${cdn}`, impErr);
+        }
+      }
+
+      if (!trysteroMod || typeof trysteroMod.joinRoom !== "function") {
+        $("p2pStatus").textContent = "Could not load Trystero from CDN. Check console below.";
+        logMsg("err", "All Trystero CDN imports failed.");
+        toast("Could not start WebRTC room");
         return;
       }
 
       try {
-        const { joinRoom } = await import("https://esm.run/trystero");
-        p2pRoom = joinRoom({ appId: "snapstat-tcg-v1" }, roomId);
-        const [send, get] = p2pRoom.makeAction("game");
-        sendAction = send;
+        logMsg("info", "Calling joinRoom()", { appId: "snapstat-tcg-v1", roomId });
+        p2pRoom = trysteroMod.joinRoom(
+          { appId: "snapstat-tcg-v1" },
+          roomId,
+          {
+            onJoinError: (err) => {
+              logMsg("err", "Trystero onJoinError", err);
+              $("p2pStatus").textContent = "Peer connection failed (may need TURN server or different Wi-Fi).";
+            }
+          }
+        );
 
-        p2pRoom.onPeerJoin(() => {
+        // Support both Trystero v0.25+ object API and legacy tuple API
+        const action = p2pRoom.makeAction("game");
+        let onMsg;
+        if (Array.isArray(action)) {
+          sendAction = action[0];
+          onMsg = action[1];
+          logMsg("info", "Action channel ready (legacy tuple API)");
+        } else {
+          sendAction = (payload) => action.send(payload);
+          onMsg = (cb) => action.onMessage(cb);
+          logMsg("info", "Action channel ready (object API)");
+        }
+
+        const handlePeerJoin = (peerId) => {
+          logMsg("ok", "Peer joined room!", { peerId });
           $("p2pStatus").textContent = "Rival connected! Starting match…";
           toast("Rival joined!");
           if (isHost) {
             const seed = Math.floor(Math.random() * 999999) + 1;
-            send({ type: "INIT", deckId: selectedDeck, seed });
+            logMsg("info", "Host sending INIT", { deckId: selectedDeck, seed });
+            sendAction({ type: "INIT", deckId: selectedDeck, seed });
             startMatch(selectedDeck, seed, true);
             $("qrModal").classList.remove("open");
           }
-        });
+        };
 
-        p2pRoom.onPeerLeave(() => {
-          toast("Rival disconnected");
-        });
+        if (typeof p2pRoom.onPeerJoin === "function") p2pRoom.onPeerJoin(handlePeerJoin);
+        if (typeof p2pRoom.onPeerLeave === "function") {
+          p2pRoom.onPeerLeave((peerId) => {
+            logMsg("warn", "Peer left room", { peerId });
+            toast("Rival disconnected");
+          });
+        }
+        if (typeof p2pRoom.onError === "function") {
+          p2pRoom.onError((err) => logMsg("err", "Trystero room error", err));
+        }
 
-        get((data) => {
+        onMsg((data, meta) => {
+          logMsg("info", "Received action", { type: data?.type, meta });
           if (data.type === "INIT" && !isHost) {
             startMatch(data.deckId, data.seed, false);
             $("qrModal").classList.remove("open");
@@ -937,8 +1179,10 @@
         });
 
         $("p2pStatus").textContent = hostFlag ? "Waiting for rival to scan QR…" : "Connecting to host…";
+        logMsg("ok", "Room initialized successfully", { roomId, role: hostFlag ? "HOST" : "JOINER" });
       } catch (err) {
-        $("p2pStatus").textContent = "P2P unavailable on this network/browser. Try Solo vs Bot.";
+        logMsg("err", "joinRoom() threw an exception", err);
+        $("p2pStatus").textContent = `Error: ${err.message || err}`;
         toast("Could not start WebRTC room");
       }
     }
@@ -951,6 +1195,7 @@
     $("btnBot").addEventListener("click", () => {
       mode = "bot";
       isHost = true;
+      logMsg("info", "Starting Solo vs Bot", { deck: selectedDeck });
       startMatch(selectedDeck, Math.floor(Math.random() * 999999) + 1, true);
     });
 
@@ -965,6 +1210,7 @@
       const autoRoom = location.hash.replace("#room=", "").trim().toUpperCase();
       if (autoRoom) {
         $("joinCodeInput").value = autoRoom;
+        logMsg("info", "Auto-joining room from URL hash", autoRoom);
         connectTrystero(autoRoom, false);
       }
     }
