@@ -1,0 +1,973 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SnapStat — Scan & Clash Trading Card Game</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    :root {
+      --bg: #070b14;
+      --surface: #0f172a;
+      --surface-2: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #00d2ff;
+      --accent-2: #ff6b00;
+      --gold: #facc15;
+      --win: #22c55e;
+      --lose: #ef4444;
+      --border: rgba(255,255,255,0.12);
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: radial-gradient(circle at 50% 0%, #172554 0%, #070b14 60%);
+      color: var(--text);
+      overflow-x: hidden;
+    }
+    .app {
+      max-width: 480px;
+      min-height: 100vh;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      padding: 12px 14px 20px;
+    }
+    /* Header */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 2px 10px;
+      z-index: 10;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 900;
+      font-size: 1.25rem;
+      letter-spacing: -0.02em;
+    }
+    .brand-badge {
+      width: 34px; height: 34px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      display: grid; place-items: center;
+      box-shadow: 0 4px 14px rgba(0,210,255,0.35);
+    }
+    .icon-btn {
+      width: 38px; height: 38px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: rgba(15,23,42,0.85);
+      color: var(--text);
+      font-weight: 800;
+      font-size: 1rem;
+      display: grid; place-items: center;
+      cursor: pointer;
+    }
+    .icon-btn:active { transform: scale(0.94); }
+
+    /* Views */
+    .view { display: none; flex: 1; flex-direction: column; }
+    .view.active { display: flex; }
+
+    /* Lobby */
+    .hero-sub {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.85rem;
+      margin: 2px 0 12px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .fan-stage {
+      position: relative;
+      height: 290px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 4px 0 18px;
+    }
+    .deck-tile {
+      position: absolute;
+      width: 170px;
+      height: 245px;
+      border-radius: 20px;
+      border: 2px solid rgba(255,255,255,0.22);
+      overflow: hidden;
+      cursor: pointer;
+      transition: transform 0.35s cubic-bezier(.22,1,.36,1), box-shadow 0.3s, border-color 0.3s, z-index 0s;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 12px;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.55);
+    }
+    .deck-tile[data-deck="rl"] {
+      background: linear-gradient(155deg, #0b1938 0%, #0a2540 50%, #3b1d0a 100%);
+    }
+    .deck-tile[data-deck="dl"] {
+      background: linear-gradient(155deg, #0a1432 0%, #12214e 55%, #3d0c1c 100%);
+    }
+    .deck-tile[data-deck="mc"] {
+      background: linear-gradient(155deg, #102a14 0%, #1a3b1f 55%, #2b1e12 100%);
+    }
+    .deck-tile.pos-left {
+      transform: translateX(-86px) rotate(-13deg) scale(0.84);
+      z-index: 1; opacity: 0.85;
+    }
+    .deck-tile.pos-center {
+      transform: translateX(0) rotate(0deg) scale(1.04);
+      z-index: 5;
+      border-color: var(--gold);
+      box-shadow: 0 24px 50px rgba(0,0,0,0.7), 0 0 28px rgba(250,204,21,0.32);
+    }
+    .deck-tile.pos-right {
+      transform: translateX(86px) rotate(13deg) scale(0.84);
+      z-index: 2; opacity: 0.85;
+    }
+    .deck-tile .deck-art {
+      flex: 1;
+      display: grid;
+      place-items: center;
+    }
+    .deck-tile .deck-title {
+      font-weight: 900;
+      font-size: 1.05rem;
+      letter-spacing: -0.01em;
+      text-shadow: 0 2px 8px rgba(0,0,0,0.6);
+    }
+    .deck-tile .deck-meta {
+      font-size: 0.72rem;
+      color: rgba(255,255,255,0.8);
+      font-weight: 700;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .deck-pill {
+      background: rgba(255,255,255,0.16);
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 0.65rem;
+      font-weight: 800;
+    }
+
+    .lobby-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: auto;
+    }
+    .btn {
+      width: 100%;
+      padding: 15px 18px;
+      border-radius: 16px;
+      border: none;
+      font-size: 1rem;
+      font-weight: 900;
+      letter-spacing: 0.02em;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: transform 0.12s, filter 0.12s;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), #2563eb);
+      color: #fff;
+      box-shadow: 0 10px 24px rgba(0,210,255,0.28);
+    }
+    .btn-bot {
+      background: linear-gradient(135deg, #f59e0b, #ea580c);
+      color: #fff;
+      box-shadow: 0 10px 22px rgba(245,158,11,0.24);
+    }
+    .btn-ghost {
+      background: rgba(15,23,42,0.8);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-weight: 800;
+      padding: 13px 16px;
+    }
+    .join-row {
+      display: flex;
+      gap: 8px;
+    }
+    .join-row input {
+      flex: 1;
+      background: rgba(15,23,42,0.9);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px 14px;
+      color: var(--text);
+      font-weight: 800;
+      font-size: 0.95rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      outline: none;
+    }
+    .join-row input:focus { border-color: var(--accent); }
+    .join-row button {
+      padding: 0 18px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-weight: 900;
+      cursor: pointer;
+    }
+
+    /* Arena */
+    .hud {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 8px;
+      align-items: center;
+      background: rgba(15,23,42,0.85);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 8px 12px;
+      margin-bottom: 10px;
+    }
+    .score-box { display: flex; flex-direction: column; }
+    .score-box.right { text-align: right; }
+    .score-label { font-size: 0.68rem; color: var(--muted); font-weight: 800; text-transform: uppercase; }
+    .score-val { font-size: 1.25rem; font-weight: 900; }
+    .pot-badge {
+      background: rgba(250,204,21,0.14);
+      border: 1px solid rgba(250,204,21,0.45);
+      color: var(--gold);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 0.72rem;
+      font-weight: 900;
+      text-align: center;
+    }
+    .status-banner {
+      text-align: center;
+      font-weight: 900;
+      font-size: 0.92rem;
+      padding: 8px 12px;
+      border-radius: 12px;
+      margin-bottom: 10px;
+      background: rgba(30,41,59,0.75);
+      border: 1px solid var(--border);
+    }
+    .status-banner.win { background: rgba(34,197,94,0.18); border-color: rgba(34,197,94,0.5); color: #86efac; }
+    .status-banner.lose { background: rgba(239,68,68,0.18); border-color: rgba(239,68,68,0.5); color: #fca5a5; }
+    .status-banner.tie { background: rgba(250,204,21,0.18); border-color: rgba(250,204,21,0.5); color: #fde047; }
+
+    .arena-cards {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      flex: 1;
+      align-items: start;
+    }
+    .tcg-card {
+      background: linear-gradient(160deg, #111c36 0%, #090f20 100%);
+      border-radius: 18px;
+      border: 2px solid rgba(255,255,255,0.18);
+      padding: 9px;
+      box-shadow: 0 14px 30px rgba(0,0,0,0.55);
+      position: relative;
+      overflow: hidden;
+    }
+    .tcg-card.rarity-legend { border-color: var(--gold); box-shadow: 0 14px 30px rgba(0,0,0,0.6), 0 0 18px rgba(250,204,21,0.28); }
+    .tcg-card.rarity-epic { border-color: #a855f7; }
+    .tcg-card.rarity-rare { border-color: #38bdf8; }
+    .tcg-card::before {
+      content: "";
+      position: absolute; inset: 0;
+      background: linear-gradient(125deg, transparent 20%, rgba(255,255,255,0.09) 45%, transparent 65%);
+      pointer-events: none;
+    }
+    .card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.62rem;
+      font-weight: 900;
+      color: var(--muted);
+      margin-bottom: 5px;
+      text-transform: uppercase;
+    }
+    .card-rarity {
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.1);
+      color: #fff;
+    }
+    .card-art {
+      height: 82px;
+      border-radius: 12px;
+      display: grid;
+      place-items: center;
+      margin-bottom: 6px;
+      border: 1px solid rgba(255,255,255,0.12);
+    }
+    .card-name {
+      font-size: 0.82rem;
+      font-weight: 900;
+      line-height: 1.15;
+      min-height: 2em;
+      margin-bottom: 6px;
+    }
+    .stat-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .stat-btn {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      width: 100%;
+      padding: 6px 8px;
+      border-radius: 9px;
+      border: 1px solid rgba(255,255,255,0.08);
+      background: rgba(30,41,59,0.72);
+      color: var(--text);
+      font-size: 0.72rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .stat-btn.pickable:active { transform: scale(0.97); }
+    .stat-btn.pickable { border-color: rgba(0,210,255,0.38); }
+    .stat-btn.selected { border-color: var(--gold); background: rgba(250,204,21,0.18); }
+    .stat-btn.won { border-color: var(--win); background: rgba(34,197,94,0.22); color: #bbf7d0; }
+    .stat-btn.lost { border-color: var(--lose); background: rgba(239,68,68,0.22); color: #fecaca; }
+    .stat-btn:disabled { cursor: default; }
+
+    .card-back {
+      height: 292px;
+      border-radius: 18px;
+      border: 2px dashed rgba(255,255,255,0.22);
+      background: repeating-linear-gradient(45deg, #0f172a, #0f172a 10px, #172554 10px, #172554 20px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      text-align: center;
+      padding: 16px;
+      color: var(--muted);
+      font-weight: 800;
+      font-size: 0.85rem;
+    }
+
+    .arena-footer {
+      margin-top: 12px;
+      display: flex;
+      gap: 8px;
+    }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed; inset: 0;
+      background: rgba(2,6,23,0.82);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      z-index: 50;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 100%;
+      max-width: 400px;
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 18px;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.75);
+      max-height: 86vh;
+      overflow-y: auto;
+    }
+    .modal h2 { margin: 0 0 8px; font-size: 1.2rem; }
+    .modal p { margin: 0 0 12px; color: var(--muted); font-size: 0.88rem; line-height: 1.45; }
+    .qr-box {
+      background: #ffffff;
+      padding: 14px;
+      border-radius: 16px;
+      width: 228px;
+      height: 228px;
+      margin: 10px auto 12px;
+      display: grid;
+      place-items: center;
+    }
+    .room-code-pill {
+      text-align: center;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 1.35rem;
+      font-weight: 900;
+      letter-spacing: 0.14em;
+      background: var(--surface-2);
+      padding: 10px;
+      border-radius: 12px;
+      margin-bottom: 10px;
+      color: var(--accent);
+    }
+    .toast {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #1e293b;
+      border: 1px solid var(--border);
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 800;
+      display: none;
+      z-index: 80;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+    }
+    .toast.show { display: block; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        </div>
+        <span>SnapStat</span>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button class="icon-btn" id="btnHome" title="Lobby" style="display:none;">⌂</button>
+        <button class="icon-btn" id="btnInvite" title="QR Invite" style="display:none;">QR</button>
+        <button class="icon-btn" id="btnRules" title="Rules">?</button>
+      </div>
+    </header>
+
+    <!-- LOBBY VIEW -->
+    <section id="lobbyView" class="view active">
+      <div class="hero-sub">Pick a 108-card deck • Scan to clash</div>
+
+      <div class="fan-stage" id="deckFan">
+        <div class="deck-tile pos-left" data-deck="dl">
+          <div class="deck-meta"><span class="deck-pill">108 CARDS</span><span>AVIATION</span></div>
+          <div class="deck-art">
+            <svg width="108" height="108" viewBox="0 0 100 100">
+              <polygon points="50,12 90,82 50,64 10,82" fill="#e11d48" stroke="#fff" stroke-width="3"/>
+              <polygon points="50,36 74,78 50,68 26,78" fill="#0f172a"/>
+              <path d="M22,50 L78,50" stroke="#38bdf8" stroke-width="3" stroke-dasharray="5 4"/>
+            </svg>
+          </div>
+          <div class="deck-title">Delta Air Lines</div>
+        </div>
+
+        <div class="deck-tile pos-center" data-deck="rl">
+          <div class="deck-meta"><span class="deck-pill">108 CARDS</span><span>ARENA</span></div>
+          <div class="deck-art">
+            <svg width="108" height="108" viewBox="0 0 100 100">
+              <circle cx="50" cy="50" r="36" fill="rgba(0,210,255,0.16)" stroke="#00d2ff" stroke-width="4"/>
+              <path d="M20,58 L38,44 L66,44 L80,58 L76,66 L24,66 Z" fill="#ff6b00" stroke="#fff" stroke-width="2.5"/>
+              <circle cx="34" cy="66" r="8" fill="#0f172a" stroke="#00d2ff" stroke-width="3"/>
+              <circle cx="68" cy="66" r="8" fill="#0f172a" stroke="#00d2ff" stroke-width="3"/>
+              <path d="M10,56 L22,52 L14,62 Z" fill="#facc15"/>
+            </svg>
+          </div>
+          <div class="deck-title">Rocket League</div>
+        </div>
+
+        <div class="deck-tile pos-right" data-deck="mc">
+          <div class="deck-meta"><span class="deck-pill">108 CARDS</span><span>SANDBOX</span></div>
+          <div class="deck-art">
+            <svg width="108" height="108" viewBox="0 0 100 100">
+              <rect x="20" y="20" width="60" height="60" rx="6" fill="#22c55e" stroke="#14532d" stroke-width="4"/>
+              <rect x="30" y="34" width="14" height="14" fill="#052e16"/>
+              <rect x="56" y="34" width="14" height="14" fill="#052e16"/>
+              <rect x="42" y="48" width="16" height="14" fill="#052e16"/>
+              <rect x="34" y="58" width="10" height="14" fill="#052e16"/>
+              <rect x="56" y="58" width="10" height="14" fill="#052e16"/>
+            </svg>
+          </div>
+          <div class="deck-title">Minecraft</div>
+        </div>
+      </div>
+
+      <div class="lobby-actions">
+        <button class="btn btn-primary" id="btnHost">HOST GAME (QR)</button>
+        <button class="btn btn-bot" id="btnBot">PLAY VS BOT (SOLO)</button>
+        <div class="join-row">
+          <input type="text" id="joinCodeInput" placeholder="ROOM CODE (E.G. SS-4821)" maxlength="12" />
+          <button id="btnJoin">JOIN</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ARENA VIEW -->
+    <section id="arenaView" class="view">
+      <div class="hud">
+        <div class="score-box">
+          <span class="score-label">YOU</span>
+          <span class="score-val" id="myCount">54</span>
+        </div>
+        <div class="pot-badge">POT: <span id="potCount">0</span></div>
+        <div class="score-box right">
+          <span class="score-label" id="oppLabel">RIVAL</span>
+          <span class="score-val" id="oppCount">54</span>
+        </div>
+      </div>
+
+      <div class="status-banner" id="statusBanner">Your turn — pick a stat!</div>
+
+      <div class="arena-cards">
+        <div id="myCardSlot"></div>
+        <div id="oppCardSlot"></div>
+      </div>
+
+      <div class="arena-footer">
+        <button class="btn btn-primary" id="btnNextRound" style="display:none;">NEXT CARD</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- RULES MODAL -->
+  <div class="modal-backdrop" id="rulesModal">
+    <div class="modal">
+      <h2 id="rulesTitle">SnapStat Rules</h2>
+      <p id="rulesBody"></p>
+      <p><strong>Multiplayer:</strong> Uses serverless WebRTC (Trystero) over <code>https://</code>. Host taps <strong>HOST GAME (QR)</strong> and rivals scan once with their phone camera.</p>
+      <button class="btn btn-primary" id="btnCloseRules">GOT IT</button>
+    </div>
+  </div>
+
+  <!-- QR INVITE MODAL -->
+  <div class="modal-backdrop" id="qrModal">
+    <div class="modal">
+      <h2 style="text-align:center;">Scan to Join</h2>
+      <div class="room-code-pill" id="roomCodeDisplay">SS-0000</div>
+      <div class="qr-box" id="qrBox"></div>
+      <p style="text-align:center;" id="p2pStatus">Waiting for rival to scan…</p>
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-ghost" id="btnCopyLink">COPY LINK</button>
+        <button class="btn btn-primary" id="btnCloseQR">PLAY</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    // ---------- DECK DEFINITIONS (108 UNIQUE CARDS EACH) ----------
+    const DECK_META = {
+      rl: {
+        name: "Rocket League",
+        stats: ["Speed", "Aerial", "Boost", "Power", "Handling"],
+        rules: "108 unique battle-cars, decals & pro builds. Tap one of the 5 stats on your turn. Higher number wins both cards and keeps control. Ties go into the Center Pot for the next winner!"
+      },
+      dl: {
+        name: "Delta Air Lines",
+        stats: ["Range", "Capacity", "Cruising", "Safety", "Efficiency"],
+        rules: "108 unique aircraft, routes & hub ops cards. Compare fleet specs head-to-head. Ties accumulate in the Center Pot. Collect all 108 cards to rule the sky!"
+      },
+      mc: {
+        name: "Minecraft",
+        stats: ["Attack", "Defense", "Rarity", "Speed", "Utility"],
+        rules: "108 unique mobs, tools, biomes & relics. Call your strongest attribute to beat your opponent's card. Winner claims the pot and leads the next round!"
+      }
+    };
+
+    const POOLS = {
+      rl: {
+        a: ["Octane", "Fennec", "Dominus", "Breakout", "Merc", "Batmobile", "Jäger", "Mantis", "Endo", "Komodo", "Peregrine", "Dingo"],
+        b: ["Striker", "Titanium", "Crimson", "Cobalt", "Apex", "Alpha", "Aerial", "Turbo", "Supersonic"]
+      },
+      dl: {
+        a: ["A350-900", "A330-900", "A321neo", "A220-300", "767-400", "757-300", "737-900", "ATL Hub", "DTW Hub", "MSP Hub", "SEA Hub", "JFK Hub"],
+        b: ["Delta One", "SkyMiles", "Jetstream", "Express", "Mainline", "Flagship", "Transatlantic", "Red-Eye", "ClearSky"]
+      },
+      mc: {
+        a: ["Creeper", "Enderman", "Warden", "Wither", "Dragon", "Netherite", "Elytra", "Trident", "Beacon", "Golem", "Axolotl", "Piglin"],
+        b: ["Enchanted", "Ancient", "Diamond", "Obsidian", "Emerald", "Mythic", "Cursed", "Luminous", "Overworld"]
+      }
+    };
+
+    function hashNum(str) {
+      let h = 2166136261;
+      for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return Math.abs(h);
+    }
+
+    function buildDeck(deckId) {
+      const meta = DECK_META[deckId];
+      const pool = POOLS[deckId];
+      const cards = [];
+      let n = 0;
+      for (let i = 0; i < pool.a.length; i++) {
+        for (let j = 0; j < pool.b.length; j++) {
+          n++;
+          const seed = hashNum(`${deckId}-${i}-${j}-${n}`);
+          const rarityRoll = seed % 100;
+          const rarity = rarityRoll >= 92 ? "LEGEND" : rarityRoll >= 75 ? "EPIC" : rarityRoll >= 45 ? "RARE" : "COMMON";
+          const bonus = rarity === "LEGEND" ? 18 : rarity === "EPIC" ? 10 : rarity === "RARE" ? 4 : 0;
+          const stats = meta.stats.map((_, sIdx) => {
+            const v = ((seed >> (sIdx * 3)) % 68) + 25 + bonus;
+            return Math.min(99, v);
+          });
+          cards.push({
+            id: n,
+            code: `#${String(n).padStart(3, "0")}/108`,
+            name: `${pool.b[j]} ${pool.a[i]}`,
+            rarity,
+            hue: seed % 360,
+            stats
+          });
+        }
+      }
+      return cards;
+    }
+
+    function shuffle(arr, seed) {
+      const a = arr.slice();
+      let s = seed;
+      for (let i = a.length - 1; i > 0; i--) {
+        s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+        const j = s % (i + 1);
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+
+    // ---------- STATE ----------
+    let selectedDeck = "rl";
+    let mode = "bot"; // "bot" | "p2p"
+    let isHost = true;
+    let roomId = null;
+    let p2pRoom = null;
+    let sendAction = null;
+    let myDeck = [], oppDeck = [], pot = [];
+    let myTurn = true;
+    let revealed = false;
+    let chosenStat = null;
+    let lastWinner = null; // "me" | "opp" | "tie"
+
+    // ---------- ELEMENTS ----------
+    const $ = (id) => document.getElementById(id);
+    const toast = (msg) => {
+      const el = $("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => el.classList.remove("show"), 2600);
+    };
+
+    // ---------- FAN DECK SELECTOR ----------
+    const order = ["dl", "rl", "mc"];
+    function updateFan() {
+      const idx = order.indexOf(selectedDeck);
+      const left = order[(idx + 2) % 3];
+      const right = order[(idx + 1) % 3];
+      document.querySelectorAll(".deck-tile").forEach(tile => {
+        tile.classList.remove("pos-left", "pos-center", "pos-right");
+        if (tile.dataset.deck === selectedDeck) tile.classList.add("pos-center");
+        else if (tile.dataset.deck === left) tile.classList.add("pos-left");
+        else tile.classList.add("pos-right");
+      });
+    }
+    document.querySelectorAll(".deck-tile").forEach(tile => {
+      tile.addEventListener("click", () => {
+        selectedDeck = tile.dataset.deck;
+        updateFan();
+      });
+    });
+
+    // ---------- VIEW SWITCHING ----------
+    function showView(name) {
+      $("lobbyView").classList.toggle("active", name === "lobby");
+      $("arenaView").classList.toggle("active", name === "arena");
+      $("btnHome").style.display = name === "arena" ? "grid" : "none";
+      $("btnInvite").style.display = (name === "arena" && mode === "p2p") ? "grid" : "none";
+    }
+
+    $("btnHome").addEventListener("click", () => {
+      if (p2pRoom && p2pRoom.leave) p2pRoom.leave();
+      p2pRoom = null; sendAction = null;
+      showView("lobby");
+    });
+
+    // ---------- RULES MODAL ----------
+    $("btnRules").addEventListener("click", () => {
+      const m = DECK_META[selectedDeck];
+      $("rulesTitle").textContent = `${m.name} — Rules`;
+      $("rulesBody").textContent = m.rules;
+      $("rulesModal").classList.add("open");
+    });
+    $("btnCloseRules").addEventListener("click", () => $("rulesModal").classList.remove("open"));
+
+    // ---------- QR CODE ----------
+    function renderQR(url) {
+      const box = $("qrBox");
+      box.innerHTML = "";
+      try {
+        if (window.QRCode) {
+          new QRCode(box, { text: url, width: 196, height: 196, correctLevel: QRCode.CorrectLevel.M });
+          return;
+        }
+      } catch (e) {}
+      const img = document.createElement("img");
+      img.width = 196; img.height = 196;
+      img.alt = "QR Code";
+      img.src = `https://api.qrserver.com/v1/create-qr-code/?size=196x196&data=${encodeURIComponent(url)}`;
+      box.appendChild(img);
+    }
+
+    $("btnInvite").addEventListener("click", () => $("qrModal").classList.add("open"));
+    $("btnCloseQR").addEventListener("click", () => $("qrModal").classList.remove("open"));
+    $("btnCopyLink").addEventListener("click", async () => {
+      const url = `${location.origin}${location.pathname}#room=${roomId}`;
+      try {
+        await navigator.clipboard.writeText(url);
+        toast("Invite link copied!");
+      } catch {
+        toast(url);
+      }
+    });
+
+    // ---------- GAME LOGIC ----------
+    function startMatch(deckId, seed, hostPlayer) {
+      selectedDeck = deckId;
+      updateFan();
+      const full = shuffle(buildDeck(deckId), seed);
+      myDeck = hostPlayer ? full.slice(0, 54) : full.slice(54);
+      oppDeck = hostPlayer ? full.slice(54) : full.slice(0, 54);
+      pot = [];
+      myTurn = hostPlayer;
+      revealed = false;
+      chosenStat = null;
+      lastWinner = null;
+      $("oppLabel").textContent = mode === "bot" ? "BOT" : "RIVAL";
+      showView("arena");
+      renderArena();
+    }
+
+    function cardSVG(card, deckId) {
+      const c1 = `hsl(${card.hue}, 78%, 55%)`;
+      const c2 = `hsl(${(card.hue + 48) % 360}, 70%, 36%)`;
+      if (deckId === "rl") {
+        return `<svg width="64" height="52" viewBox="0 0 100 72"><rect width="100" height="72" rx="12" fill="none"/><path d="M12,44 L30,26 L68,26 L88,44 L82,54 L18,54 Z" fill="${c1}" stroke="#fff" stroke-width="3"/><circle cx="28" cy="54" r="9" fill="#0f172a" stroke="${c2}" stroke-width="4"/><circle cx="72" cy="54" r="9" fill="#0f172a" stroke="${c2}" stroke-width="4"/></svg>`;
+      }
+      if (deckId === "dl") {
+        return `<svg width="64" height="52" viewBox="0 0 100 80"><polygon points="50,6 90,72 50,54 10,72" fill="${c1}" stroke="#fff" stroke-width="3"/><polygon points="50,28 72,66 50,56 28,66" fill="${c2}"/></svg>`;
+      }
+      return `<svg width="56" height="52" viewBox="0 0 80 80"><rect x="10" y="10" width="60" height="60" rx="8" fill="${c1}" stroke="${c2}" stroke-width="5"/><rect x="22" y="26" width="12" height="12" fill="#0f172a"/><rect x="46" y="26" width="12" height="12" fill="#0f172a"/><rect x="30" y="44" width="20" height="12" fill="#0f172a"/></svg>`;
+    }
+
+    function renderCard(card, isMine) {
+      const meta = DECK_META[selectedDeck];
+      const rClass = card.rarity === "LEGEND" ? "rarity-legend" : card.rarity === "EPIC" ? "rarity-epic" : card.rarity === "RARE" ? "rarity-rare" : "";
+      const myCard = myDeck[0];
+      const oppCard = oppDeck[0];
+      const statsHtml = meta.stats.map((label, i) => {
+        const val = card.stats[i];
+        let cls = "stat-btn";
+        const canPick = isMine && myTurn && !revealed;
+        if (canPick) cls += " pickable";
+        if (revealed && chosenStat === i) {
+          if (myCard.stats[i] === oppCard.stats[i]) cls += " selected";
+          else if ((isMine && myCard.stats[i] > oppCard.stats[i]) || (!isMine && oppCard.stats[i] > myCard.stats[i])) cls += " won";
+          else cls += " lost";
+        }
+        return `<button class="${cls}" ${canPick ? `data-stat="${i}"` : "disabled"}><span>${label}</span><span>${val}</span></button>`;
+      }).join("");
+      return `
+        <div class="tcg-card ${rClass}">
+          <div class="card-top"><span>${card.code}</span><span class="card-rarity">${card.rarity}</span></div>
+          <div class="card-art" style="background:linear-gradient(135deg, hsla(${card.hue},70%,32%,0.55), hsla(${(card.hue+60)%360},65%,14%,0.9));">${cardSVG(card, selectedDeck)}</div>
+          <div class="card-name">${card.name}</div>
+          <div class="stat-list">${statsHtml}</div>
+        </div>
+      `;
+    }
+
+    function renderArena() {
+      $("myCount").textContent = myDeck.length;
+      $("oppCount").textContent = oppDeck.length;
+      $("potCount").textContent = pot.length;
+
+      if (myDeck.length === 0 || oppDeck.length === 0) {
+        const won = myDeck.length > 0;
+        $("statusBanner").className = "status-banner " + (won ? "win" : "lose");
+        $("statusBanner").textContent = won ? "VICTORY! You own all 108 cards!" : "DEFEAT! Rival collected the deck.";
+        $("btnNextRound").style.display = "block";
+        $("btnNextRound").textContent = "BACK TO LOBBY";
+        $("btnNextRound").onclick = () => showView("lobby");
+        return;
+      }
+
+      $("myCardSlot").innerHTML = renderCard(myDeck[0], true);
+      if (revealed) {
+        $("oppCardSlot").innerHTML = renderCard(oppDeck[0], false);
+      } else {
+        $("oppCardSlot").innerHTML = `<div class="card-back"><svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span>${mode === "bot" ? "BOT" : "RIVAL"}<br>CARD HIDDEN</span></div>`;
+      }
+
+      document.querySelectorAll("[data-stat]").forEach(btn => {
+        btn.addEventListener("click", () => pickStat(Number(btn.dataset.stat), true));
+      });
+
+      const banner = $("statusBanner");
+      banner.className = "status-banner";
+      if (!revealed) {
+        banner.textContent = myTurn ? "Your turn — tap a stat!" : `${mode === "bot" ? "Bot" : "Rival"} is picking a stat…`;
+        $("btnNextRound").style.display = "none";
+      } else {
+        const sName = DECK_META[selectedDeck].stats[chosenStat];
+        if (lastWinner === "me") { banner.classList.add("win"); banner.textContent = `You won ${sName}!`; }
+        else if (lastWinner === "opp") { banner.classList.add("lose"); banner.textContent = `${mode === "bot" ? "Bot" : "Rival"} won ${sName}!`; }
+        else { banner.classList.add("tie"); banner.textContent = `Tie on ${sName}! Cards to Pot.`; }
+        $("btnNextRound").style.display = "block";
+        $("btnNextRound").textContent = "NEXT CARD";
+        $("btnNextRound").onclick = () => nextRound(true);
+      }
+    }
+
+    function pickStat(idx, broadcast) {
+      if (revealed) return;
+      chosenStat = idx;
+      revealed = true;
+      const myVal = myDeck[0].stats[idx];
+      const oppVal = oppDeck[0].stats[idx];
+      if (myVal > oppVal) { lastWinner = "me"; myTurn = true; }
+      else if (oppVal > myVal) { lastWinner = "opp"; myTurn = false; }
+      else { lastWinner = "tie"; }
+      renderArena();
+      if (broadcast && sendAction) {
+        sendAction({ type: "PICK", idx });
+      }
+    }
+
+    function nextRound(broadcast) {
+      if (!revealed) return;
+      const cMe = myDeck.shift();
+      const cOpp = oppDeck.shift();
+      if (lastWinner === "me") {
+        myDeck.push(cMe, cOpp, ...pot);
+        pot = [];
+      } else if (lastWinner === "opp") {
+        oppDeck.push(cOpp, cMe, ...pot);
+        pot = [];
+      } else {
+        pot.push(cMe, cOpp);
+      }
+      revealed = false;
+      chosenStat = null;
+      lastWinner = null;
+      renderArena();
+
+      if (broadcast && sendAction) {
+        sendAction({ type: "NEXT" });
+      }
+
+      if (mode === "bot" && !myTurn && myDeck.length > 0 && oppDeck.length > 0) {
+        setTimeout(() => {
+          const botCard = oppDeck[0];
+          let best = 0;
+          botCard.stats.forEach((v, i) => { if (v > botCard.stats[best]) best = i; });
+          pickStat(best, false);
+        }, 700);
+      }
+    }
+
+    // ---------- SERVERLESS P2P (TRYSTERO) ----------
+    async function connectTrystero(targetRoom, hostFlag) {
+      mode = "p2p";
+      isHost = hostFlag;
+      roomId = targetRoom.toUpperCase();
+      location.hash = `#room=${roomId}`;
+      $("roomCodeDisplay").textContent = roomId;
+      renderQR(`${location.origin}${location.pathname}#room=${roomId}`);
+      if (hostFlag) $("qrModal").classList.add("open");
+
+      if (location.protocol === "file:") {
+        $("p2pStatus").textContent = "Local file mode: host on GitHub Pages (HTTPS) for live WebRTC QR play.";
+        toast("Upload to GitHub Pages for live P2P");
+        return;
+      }
+
+      try {
+        const { joinRoom } = await import("https://esm.run/trystero");
+        p2pRoom = joinRoom({ appId: "snapstat-tcg-v1" }, roomId);
+        const [send, get] = p2pRoom.makeAction("game");
+        sendAction = send;
+
+        p2pRoom.onPeerJoin(() => {
+          $("p2pStatus").textContent = "Rival connected! Starting match…";
+          toast("Rival joined!");
+          if (isHost) {
+            const seed = Math.floor(Math.random() * 999999) + 1;
+            send({ type: "INIT", deckId: selectedDeck, seed });
+            startMatch(selectedDeck, seed, true);
+            $("qrModal").classList.remove("open");
+          }
+        });
+
+        p2pRoom.onPeerLeave(() => {
+          toast("Rival disconnected");
+        });
+
+        get((data) => {
+          if (data.type === "INIT" && !isHost) {
+            startMatch(data.deckId, data.seed, false);
+            $("qrModal").classList.remove("open");
+            toast("Synced with host!");
+          } else if (data.type === "PICK") {
+            pickStat(data.idx, false);
+          } else if (data.type === "NEXT") {
+            nextRound(false);
+          }
+        });
+
+        $("p2pStatus").textContent = hostFlag ? "Waiting for rival to scan QR…" : "Connecting to host…";
+      } catch (err) {
+        $("p2pStatus").textContent = "P2P unavailable on this network/browser. Try Solo vs Bot.";
+        toast("Could not start WebRTC room");
+      }
+    }
+
+    $("btnHost").addEventListener("click", () => {
+      const code = "SS-" + Math.floor(1000 + Math.random() * 9000);
+      connectTrystero(code, true);
+    });
+
+    $("btnBot").addEventListener("click", () => {
+      mode = "bot";
+      isHost = true;
+      startMatch(selectedDeck, Math.floor(Math.random() * 999999) + 1, true);
+    });
+
+    $("btnJoin").addEventListener("click", () => {
+      const code = $("joinCodeInput").value.trim().toUpperCase();
+      if (!code) { toast("Enter a room code"); return; }
+      connectTrystero(code, false);
+    });
+
+    // Auto-join from QR URL hash
+    if (location.hash.startsWith("#room=")) {
+      const autoRoom = location.hash.replace("#room=", "").trim().toUpperCase();
+      if (autoRoom) {
+        $("joinCodeInput").value = autoRoom;
+        connectTrystero(autoRoom, false);
+      }
+    }
+  </script>
+</body>
+</html>
