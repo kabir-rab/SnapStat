@@ -532,6 +532,24 @@
       box-shadow: 0 10px 25px rgba(0,0,0,0.5);
     }
     .toast.show { display: block; }
+    /* Scoreboard */
+    .board-meta { display:flex; justify-content:space-between; font-size:.75rem; font-weight:800; color:var(--muted); margin:0 2px 6px; }
+    .board-meta b { color:var(--gold); }
+    .board { display:grid; grid-template-columns:repeat(auto-fill,minmax(96px,1fr)); gap:6px; margin-bottom:8px; }
+    .seat { position:relative; min-width:0; padding:6px 8px 9px; background:var(--surface); border:2px solid transparent; border-bottom-color:var(--seat); clip-path:polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px); }
+    .seat.turn { border-color:var(--gold); background:#2a2410; }
+    .seat.out { opacity:.4; filter:grayscale(1); }
+    .seat-name { font-size:.68rem; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .seat-score { display:flex; justify-content:space-between; align-items:baseline; font-size:1.35rem; font-weight:900; font-style:italic; color:var(--seat); }
+    .seat-tag { font-size:.65rem; font-style:normal; color:var(--gold); }
+    .seat-bar { height:4px; background:var(--surface-2); }
+    .seat-bar i { display:block; height:100%; background:var(--seat); }
+
+    /* Next / exit icon buttons */
+    .arena-footer { position:sticky; bottom:12px; justify-content:center; pointer-events:none; z-index:20; }
+    .fab { pointer-events:auto; width:62px; height:62px; border-radius:50%; border:0; display:grid; place-items:center; background:var(--accent); color:#04121c; box-shadow:0 6px 20px rgba(0,210,255,.45); cursor:pointer; }
+    .fab:active { transform:scale(.94); }
+    #btnHome { color:#fca5a5; border-color:rgba(239,68,68,.5); margin-right:10px; }
   </style>
 </head>
 <body>
@@ -640,19 +658,8 @@
 
     <!-- ARENA VIEW -->
     <section id="arenaView" class="view">
-      <div class="hud">
-        <div class="score-box">
-          <span class="score-label" id="myHudLabel">YOU</span>
-          <span class="score-val" id="myCount">0</span>
-        </div>
-        <div class="pot-badge">POT: <span id="potCount">0</span></div>
-        <div class="score-box right">
-          <span class="score-label">ALIVE</span>
-          <span class="score-val" id="aliveCount">2</span>
-        </div>
-      </div>
-
-      <div class="player-strip" id="playerStrip"></div>
+      <div class="board-meta"><span>Center pot <b id="potCount">0</b></span><span>Players in <b id="aliveCount">0</b></span></div>
+      <div class="board" id="playerStrip"></div>
 
       <div class="status-banner" id="statusBanner">Your turn — pick a stat!</div>
 
@@ -660,8 +667,7 @@
       <div class="reveal-board" id="revealBoard" style="display:none;"></div>
 
       <div class="arena-footer">
-        <button class="btn btn-primary" id="btnNextRound" style="display:none;">NEXT CARD</button>
-        <button class="btn btn-ghost" id="btnExit">LEAVE GAME</button>
+        <button class="fab" id="btnNextRound" style="display:none;"></button>
       </div>
     </section>
 
@@ -685,7 +691,7 @@
       <h2 id="rulesTitle">SnapStat Rules</h2>
       <p id="rulesBody"></p>
       <p><strong>Multiplayer (2–8 Players):</strong> Host creates a lobby, shares the QR code, and clicks <strong>START GAME</strong> once everyone has joined. Cards from the 108-card deck are dealt evenly across all players in the lobby.</p>
-      <p style="font-size:0.75rem; color:var(--accent); font-weight:800; text-align:center; margin-top:4px;">Version: <span id="appVersionBadge">v2.3.0</span></p>
+      <p style="font-size:0.75rem; color:var(--accent); font-weight:800; text-align:center; margin-top:4px;">Version: <span id="appVersionBadge">v2.4.0</span></p>
       <button class="btn btn-primary" id="btnCloseRules">GOT IT</button>
     </div>
   </div>
@@ -766,7 +772,7 @@
       catch { toast("Select log text manually"); }
     });
 
-    const APP_VERSION = "v2.3.0";
+    const APP_VERSION = "v2.4.0";
     document.getElementById("verTag").textContent = APP_VERSION;
     document.getElementById("appVersionBadge").textContent = APP_VERSION;
     logMsg("info", "SnapStat loaded", {
@@ -911,6 +917,7 @@
       $("roomView").classList.toggle("active", name === "room");
       $("arenaView").classList.toggle("active", name === "arena");
       $("btnHome").style.display = name !== "lobby" ? "grid" : "none";
+      if (name !== "lobby") setExitButton();
       $("btnInvite").style.display = (mode === "p2p" && name !== "lobby") ? "grid" : "none";
     }
 
@@ -927,7 +934,6 @@
     }
     $("btnHome").addEventListener("click", exitSession);
     $("btnLeaveRoom").addEventListener("click", exitSession);
-    $("btnExit").addEventListener("click", exitSession);
 
     // Host: ends the session for everyone. Player: leaves, others carry on.
     function exitSession() {
@@ -1168,21 +1174,45 @@
       });
     }
 
+    const icon = (d) => `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+
+    function setFab(path, label) {
+      const b = $("btnNextRound");
+      b.innerHTML = icon(path);
+      b.title = label;
+      b.setAttribute("aria-label", label);
+    }
+
+    // Door = leave, power = host ends the session
+    function setExitButton() {
+      const ending = mode === "p2p" && isHost;
+      const label = ending ? "End session" : "Leave game";
+      const b = $("btnHome");
+      b.innerHTML = icon(ending ? "M12 3v9M6.3 7a8 8 0 1 0 11.4 0" : "M10 4H5v16h5M14 8l4 4-4 4M18 12H9");
+      b.title = label;
+      b.setAttribute("aria-label", label);
+    }
+
     function renderArena() {
       const me = getPlayer(myId);
       const alive = alivePlayers();
-      $("btnExit").textContent = mode === "p2p" && isHost ? "END SESSION" : "LEAVE GAME";
-      $("myHudLabel").textContent = me ? me.name.toUpperCase() : "YOU";
-      $("myCount").textContent = me ? me.deck.length : 0;
+      setExitButton();
       $("potCount").textContent = pot.length;
       $("aliveCount").textContent = alive.length;
 
-      // Player chips strip
-      $("playerStrip").innerHTML = players.map(p => {
-        const cls = ["p-chip"];
-        if (p.id === turnPlayerId && p.deck.length > 0) cls.push("active-turn");
-        if (p.deck.length === 0) cls.push("eliminated");
-        return `<div class="${cls.join(" ")}"><span>${escapeHtml(p.name)}</span><span class="cnt">${p.deck.length}</span></div>`;
+      // Scoreboard
+      const total = players.reduce((n, p) => n + p.deck.length, 0) + pot.length;
+      const top = Math.max(...players.map(p => p.deck.length));
+      const colors = ["#00d2ff", "#ff6b00", "#22c55e", "#e879f9", "#facc15", "#f87171", "#818cf8", "#2dd4bf"];
+      $("playerStrip").innerHTML = players.map((p, i) => {
+        const n = p.deck.length;
+        const turn = p.id === turnPlayerId && n > 0;
+        const tag = !n ? "OUT" : turn ? "▶ TURN" : n === top ? "👑" : "";
+        return `<div class="seat${turn ? " turn" : ""}${n ? "" : " out"}" style="--seat:${colors[i % colors.length]}">
+          <div class="seat-name">${escapeHtml(p.name)}${p.id === myId ? " (you)" : ""}</div>
+          <div class="seat-score"><span>${n}</span><span class="seat-tag">${tag}</span></div>
+          <div class="seat-bar"><i style="width:${total ? (n / total) * 100 : 0}%"></i></div>
+        </div>`;
       }).join("");
 
       if (alive.length <= 1) {
@@ -1191,8 +1221,8 @@
         $("statusBanner").className = "status-banner " + (iWon ? "win" : "lose");
         $("statusBanner").textContent = champ ? `${champ.name} wins all 108 cards!` : "Match Over!";
         $("revealBoard").style.display = "none";
-        $("btnNextRound").style.display = "flex";
-        $("btnNextRound").textContent = "BACK TO LOBBY";
+        $("btnNextRound").style.display = "grid";
+        setFab("M3 12a9 9 0 1 0 3-6.7M3 4v5h5", "Back to lobby");
         $("btnNextRound").onclick = leaveAll;
         return;
       }
@@ -1269,8 +1299,8 @@
           `;
         }).join("");
 
-        $("btnNextRound").style.display = "flex";
-        $("btnNextRound").textContent = "NEXT CARD";
+        $("btnNextRound").style.display = "grid";
+        setFab("M5 12h14M13 5l7 7-7 7", "Next card");
         $("btnNextRound").onclick = () => nextRound(true);
       }
     }
