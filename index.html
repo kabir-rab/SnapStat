@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>SnapStat — Scan & Clash Trading Card Game</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
   <style>
     :root {
       --bg: #070b14;
@@ -906,10 +907,8 @@
     }
 
     function leaveAll() {
-      if (p2pRoom && p2pRoom.leave) {
-        try { p2pRoom.leave(); } catch {}
-      }
-      p2pRoom = null; sendAction = null;
+      closeRoom();
+      history.replaceState(null, "", location.pathname + location.search);
       lobbyPlayers = [];
       showView("lobby");
     }
@@ -1222,138 +1221,129 @@
       }
     }
 
-    // ---------- SERVERLESS P2P (TRYSTERO v0.27+ COMPAT) ----------
-    async function connectTrystero(targetRoom, hostFlag) {
+    // ---------- MULTIPLAYER TRANSPORT (MQTT relay over WebSocket) ----------
+    // Messages go through a public broker, so no STUN/TURN is needed.
+    // Every player must use the same broker.
+    const BROKER_URL = "wss://broker.emqx.io:8084/mqtt";
+    let helloTimer = null;
+
+    function connectLobby(targetRoom, hostFlag) {
+      closeRoom();
       mode = "p2p";
       isHost = hostFlag;
       myName = getDisplayName();
-      roomId = targetRoom.toUpperCase();
+      roomId = targetRoom.toUpperCase().replace(/[^A-Z0-9-]/g, "");
       location.hash = `#room=${roomId}`;
-      const inviteUrl = `${location.origin}${location.pathname}#room=${roomId}`;
+      lobbyPlayers = [{ id: myId, name: myName, isHost: hostFlag }];
 
-      lobbyPlayers = hostFlag
-        ? [{ id: myId, name: myName, isHost: true }]
-        : [{ id: myId, name: myName, isHost: false }];
-
-      renderQR(inviteUrl);
+      renderQR(`${location.origin}${location.pathname}#room=${roomId}`);
       showView("room");
       renderRoom();
       if (hostFlag) $("qrModal").classList.add("open");
+      const status = (t) => { $("roomStatusText").textContent = t; };
+      status("Connecting…");
 
-      logMsg("info", hostFlag ? "Creating lobby…" : "Joining lobby…", { roomId, myName });
-
-      if (location.protocol === "file:") {
-        $("roomStatusText").textContent = "Local file:// blocked. Host on GitHub Pages (https://) for live WebRTC.";
-        logMsg("err", "Blocked on file:// protocol");
+      if (!window.mqtt) {
+        status("Could not load the network library. Check your connection and reload.");
+        logMsg("err", "mqtt.js not loaded");
         return;
       }
 
-      const cdnUrls = ["https://esm.run/trystero", "https://cdn.jsdelivr.net/npm/trystero/+esm"];
-      let trysteroMod = null;
-      for (const cdn of cdnUrls) {
-        try {
-          trysteroMod = await import(cdn);
-          logMsg("ok", "Trystero loaded", cdn);
-          break;
-        } catch (e) {
-          logMsg("err", `Import failed: ${cdn}`, e);
+      const topic = `snapstat-tcg-v1/${roomId}`;
+      const client = mqtt.connect(BROKER_URL, {
+        clientId: `snapstat-${myId}-${Date.now()}`,
+        reconnectPeriod: 2000,
+        // Sent by the broker if this device drops
+        will: { topic, qos: 1, payload: JSON.stringify({ type: "BYE", from: myId }) }
+      });
+      p2pRoom = {
+        leave() {
+          client.publish(topic, JSON.stringify({ type: "BYE", from: myId }), { qos: 1 });
+          client.end();
         }
-      }
-      if (!trysteroMod || typeof trysteroMod.joinRoom !== "function") {
-        $("roomStatusText").textContent = "Could not load Trystero CDN.";
-        return;
-      }
+      };
+      sendAction = (payload) =>
+        client.publish(topic, JSON.stringify({ ...payload, from: myId }), { qos: 1 });
+      const sayHello = () => sendAction && sendAction({ type: "HELLO", id: myId, name: myName });
+      const inGame = () => $("arenaView").classList.contains("active");
 
-      try {
-        // Clean up any previous room before creating/joining a new one
-        if (p2pRoom && typeof p2pRoom.leave === "function") {
-          logMsg("info", "Leaving previous room before switching", roomId);
-          try { p2pRoom.leave(); } catch {}
-          p2pRoom = null;
-          sendAction = null;
-        }
-
-        // Trystero v0.27.0 strictly takes 2 args
-        p2pRoom = trysteroMod.joinRoom(
-          {
-            appId: "snapstat-tcg-v1",
-            rtcConfig: {
-              iceServers: [
-                { urls: "stun:stun.l.google.com:19302" },
-                { urls: "stun:stun1.l.google.com:19302" }
-              ]
-            }
-          },
-          roomId
-        );
-        const action = p2pRoom.makeAction("game");
-        let onMsg;
-        if (Array.isArray(action)) {
-          sendAction = action[0];
-          onMsg = action[1];
-        } else {
-          sendAction = (payload) => action.send(payload);
-          onMsg = (cb) => action.onMessage(cb);
-        }
-
-        p2pRoom.onPeerJoin((peerId) => {
-          logMsg("ok", "Peer connected", { peerId });
+      client.on("connect", () => {
+        client.subscribe(topic, { qos: 1 }, (err) => {
+          if (err) { logMsg("err", "Subscribe failed", String(err)); return; }
+          logMsg("ok", "Connected to relay", { roomId, role: isHost ? "HOST" : "JOINER" });
           if (isHost) {
+            status("Lobby ready! Tap START GAME once players join.");
             broadcastRoster();
-          } else {
-            // Introduce ourselves to the host
-            sendAction({ type: "HELLO", id: myId, name: myName });
+            return;
           }
+          status("Looking for host…");
+          clearInterval(helloTimer);
+          let tries = 0;
+          sayHello();
+          helloTimer = setInterval(() => {
+            if (++tries === 8) status("No host found yet. Check the room code.");
+            sayHello();
+          }, 2000);
         });
+      });
+      client.on("error", (e) => logMsg("err", "Relay error", e.message));
+      client.on("reconnect", () => logMsg("warn", "Reconnecting to relay…"));
+      client.on("offline", () => status("Offline. Trying to reconnect…"));
 
-        p2pRoom.onPeerLeave((peerId) => {
-          logMsg("warn", "Peer left", { peerId });
-        });
+      client.on("message", (_t, buf) => {
+        let data;
+        try { data = JSON.parse(buf.toString()); } catch { return; }
+        if (!data || !data.type || data.from === myId) return;
 
-        if (typeof p2pRoom.onError === "function") {
-          p2pRoom.onError((err) => logMsg("err", "Trystero room error", err));
-        }
-
-        onMsg((data) => {
-          if (!data || !data.type) return;
-          if (data.type === "HELLO" && isHost) {
-            if (!lobbyPlayers.some(p => p.id === data.id)) {
-              if (lobbyPlayers.length >= MAX_PLAYERS) {
-                logMsg("warn", "Lobby full (8/8), ignoring joiner", data.name);
-                return;
-              }
-              lobbyPlayers.push({ id: data.id, name: data.name || "Player", isHost: false });
-              toast(`${data.name} joined!`);
-              renderRoom();
-              broadcastRoster();
-            }
-          } else if (data.type === "ROSTER" && !isHost) {
-            selectedDeck = data.deckId;
-            lobbyPlayers = data.players;
+        if (data.type === "HELLO" && isHost && !inGame()) {
+          if (!lobbyPlayers.some(p => p.id === data.from)) {
+            if (lobbyPlayers.length >= MAX_PLAYERS) return;
+            const name = String(data.name || "Player").slice(0, 20);
+            lobbyPlayers.push({ id: data.from, name, isHost: false });
+            toast(`${name} joined!`);
             renderRoom();
-          } else if (data.type === "START") {
-            $("qrModal").classList.remove("open");
-            startMatch(data.deckId, data.seed, data.players);
-          } else if (data.type === "PICK") {
-            pickStat(data.idx, false);
-          } else if (data.type === "NEXT") {
-            nextRound(false);
           }
-        });
+          broadcastRoster();
+        } else if (data.type === "ROSTER" && !isHost) {
+          if (!data.players.some(p => p.id === myId)) return;
+          clearInterval(helloTimer);
+          selectedDeck = data.deckId;
+          lobbyPlayers = data.players;
+          renderRoom();
+          status("Connected to lobby! Waiting for host to start…");
+        } else if (data.type === "START" && !isHost) {
+          if (!data.players.some(p => p.id === myId)) return;
+          clearInterval(helloTimer);
+          $("qrModal").classList.remove("open");
+          startMatch(data.deckId, data.seed, data.players);
+        } else if (data.type === "PICK" && inGame() && data.from === turnPlayerId) {
+          pickStat(data.idx, false);
+        } else if (data.type === "NEXT" && inGame() && getPlayer(data.from)) {
+          nextRound(false);
+        } else if (data.type === "BYE") {
+          const gone = lobbyPlayers.find(p => p.id === data.from);
+          if (!gone) return;
+          if (inGame()) toast(`${gone.name} disconnected`);
+          else if (gone.isHost) status("Host disconnected.");
+          else if (isHost) {
+            lobbyPlayers = lobbyPlayers.filter(p => p.id !== data.from);
+            renderRoom();
+            broadcastRoster();
+          }
+        }
+      });
+    }
 
-        $("roomStatusText").textContent = hostFlag
-          ? "Lobby ready! Tap START GAME once players join."
-          : "Connected to lobby! Waiting for host to start…";
-        logMsg("ok", "Lobby initialized", { roomId, role: hostFlag ? "HOST" : "JOINER" });
-      } catch (err) {
-        logMsg("err", "joinRoom() exception", err);
-        $("roomStatusText").textContent = `Error: ${err.message || err}`;
-      }
+    function closeRoom() {
+      clearInterval(helloTimer);
+      if (p2pRoom) p2pRoom.leave();
+      p2pRoom = null;
+      sendAction = null;
     }
 
     $("btnHost").addEventListener("click", () => {
       const code = "SS-" + Math.floor(1000 + Math.random() * 9000);
-      connectTrystero(code, true);
+      connectLobby(code, true);
     });
 
     $("btnBot").addEventListener("click", () => {
@@ -1370,7 +1360,7 @@
     $("btnJoin").addEventListener("click", () => {
       const code = $("joinCodeInput").value.trim().toUpperCase();
       if (!code) { toast("Enter a room code"); return; }
-      connectTrystero(code, false);
+      connectLobby(code, false);
     });
 
     // Auto-join from QR URL hash
@@ -1378,7 +1368,7 @@
       const autoRoom = location.hash.replace("#room=", "").trim().toUpperCase();
       if (autoRoom) {
         $("joinCodeInput").value = autoRoom;
-        connectTrystero(autoRoom, false);
+        connectLobby(autoRoom, false);
       }
     }
   </script>
