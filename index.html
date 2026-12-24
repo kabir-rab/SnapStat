@@ -550,6 +550,54 @@
     .fab { pointer-events:auto; width:62px; height:62px; border-radius:50%; border:0; display:grid; place-items:center; background:var(--accent); color:#04121c; box-shadow:0 6px 20px rgba(0,210,255,.45); cursor:pointer; }
     .fab:active { transform:scale(.94); }
     #btnHome { color:#fca5a5; border-color:rgba(239,68,68,.5); margin-right:10px; }
+    /* v2.5 fit-to-screen */
+    html,body{overflow:hidden}
+    .app{height:100vh;height:100dvh;min-height:0;padding:8px 12px 16px}
+    .topbar{padding:2px 2px 6px}
+    .view.active{min-height:0;overflow-y:auto}
+    #arenaView>*{flex-shrink:0}
+    #arenaView>#myCardSlot{flex:1 0 250px;min-height:0;display:flex;flex-direction:column;margin-bottom:6px}
+    #myCardSlot .tcg-card{flex:1;min-height:0;display:flex;flex-direction:column;padding:8px 10px}
+    #myCardSlot .card-art{flex:1;min-height:40px;height:auto}
+    #myCardSlot .card-art svg{max-height:100%}
+    #myCardSlot .card-name{margin:3px 0}
+    #myCardSlot .stat-list{gap:3px}
+    #myCardSlot .stat-btn{padding:clamp(3px,.8vh,10px) 12px}
+    .status-banner{padding:5px 10px;margin-bottom:6px}
+    #revealBoard{max-height:18vh;overflow-y:auto;margin:0}
+    .arena-footer{position:static;margin-top:6px}
+    .fab{width:50px;height:50px}
+
+    .board{gap:4px;margin-bottom:6px}
+    .seat{display:flex;align-items:center;gap:5px;padding:3px 5px 6px}
+    .seat svg{width:24px;height:24px;flex:none}
+    .seat-info{flex:1;min-width:0}
+    .seat-score{font-size:1rem}
+    .seat-bar{height:3px}
+    .board.many .seat{flex-direction:column;gap:0;text-align:center}
+    .board.many svg{width:18px;height:18px}
+    .board.many .seat-info{width:100%}
+    .board.many .seat-score{justify-content:center;gap:3px;font-size:.85rem}
+    .board.many .seat-tag{font-size:.55rem}
+
+    body.my-turn{background:radial-gradient(circle at 50% 30%,#6b4f00,#1a1200 75%)}
+    body.my-turn::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:70;border:4px solid var(--gold);animation:glow 1.2s ease-in-out infinite alternate}
+    body.my-turn #statusBanner{background:var(--gold);color:#1a1200}
+    @keyframes glow{from{box-shadow:inset 0 0 8px var(--gold)}to{box-shadow:inset 0 0 36px var(--gold)}}
+    @media (prefers-reduced-motion:reduce){body.my-turn::after{animation:none}}
+
+    #deckFan.fan-stage{display:flex;justify-content:flex-start;gap:12px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;padding:8px calc(50% - 85px);height:auto;min-height:0;flex-shrink:0;scrollbar-width:none;perspective:none}
+    #deckFan .deck-tile{position:static;flex:0 0 170px;height:clamp(170px,30vh,250px);transform:scale(.88);opacity:.55;scroll-snap-align:center;margin:0}
+    #deckFan .deck-tile.pos-center{transform:none;opacity:1}
+    .emoji-art{font-size:64px}
+
+    .picker{display:flex;justify-content:center;gap:4px;margin:4px 0;flex-wrap:wrap;flex-shrink:0}
+    .picker button{background:none;border:2px solid transparent;border-radius:8px;padding:1px;width:36px;height:36px}
+    .picker button.on{border-color:#fff}
+    .picker svg,.roster-avatar svg{width:100%;height:100%}
+
+    .console-panel{display:none}
+    .console-panel.open{display:flex;position:fixed;left:0;right:0;bottom:0;max-width:480px;margin:0 auto;max-height:55vh;z-index:90;box-shadow:0 -12px 30px #000}
   </style>
 </head>
 <body>
@@ -571,7 +619,7 @@
 
     <!-- LOBBY VIEW -->
     <section id="lobbyView" class="view active">
-      <div class="hero-sub">Pick a 108-card deck • Up to 8 players</div>
+      <div class="hero-sub">Swipe to pick a deck • Up to 8 players</div>
 
       <div class="fan-stage" id="deckFan">
         <div class="deck-tile pos-left" data-deck="dl">
@@ -632,6 +680,7 @@
 
     <!-- WAITING ROOM VIEW (2–8 PLAYERS) -->
     <section id="roomView" class="view">
+      <div id="avatarPicker"></div>
       <div class="room-card">
         <div class="room-meta-row">
           <span id="roomDeckLabel">DECK: ROCKET LEAGUE</span>
@@ -691,7 +740,7 @@
       <h2 id="rulesTitle">SnapStat Rules</h2>
       <p id="rulesBody"></p>
       <p><strong>Multiplayer (2–8 Players):</strong> Host creates a lobby, shares the QR code, and clicks <strong>START GAME</strong> once everyone has joined. Cards from the 108-card deck are dealt evenly across all players in the lobby.</p>
-      <p style="font-size:0.75rem; color:var(--accent); font-weight:800; text-align:center; margin-top:4px;">Version: <span id="appVersionBadge">v2.4.0</span></p>
+      <p style="font-size:0.75rem; color:var(--accent); font-weight:800; text-align:center; margin-top:4px;">Version: <span id="appVersionBadge">v2.5.0</span></p>
       <button class="btn btn-primary" id="btnCloseRules">GOT IT</button>
     </div>
   </div>
@@ -756,6 +805,7 @@
     let consoleOpen = false;
     function toggleConsole(forceState) {
       consoleOpen = typeof forceState === "boolean" ? forceState : !consoleOpen;
+      $("consolePanel").classList.toggle("open", consoleOpen);
       $("consoleBody").classList.toggle("collapsed", !consoleOpen);
       $("consoleChevron").textContent = consoleOpen ? "▼" : "▲";
     }
@@ -772,7 +822,7 @@
       catch { toast("Select log text manually"); }
     });
 
-    const APP_VERSION = "v2.4.0";
+    const APP_VERSION = "v2.5.0";
     document.getElementById("verTag").textContent = APP_VERSION;
     document.getElementById("appVersionBadge").textContent = APP_VERSION;
     logMsg("info", "SnapStat loaded", {
@@ -816,6 +866,11 @@
       }
     };
 
+    const REAL_DECKS = {"sc":["Supercars","🏎️",["Top speed km/h","Power hp","Torque Nm","Engine litres","Cylinders"],[["Bugatti Chiron",420,1500,1600,8.0,16],["McLaren F1",386,618,651,6.1,12],["Ferrari LaFerrari",350,950,900,6.3,12],["Porsche 918 Spyder",345,875,1280,4.6,8],["McLaren P1",350,903,900,3.8,8],["Koenigsegg Jesko",480,1600,1500,5.0,8],["Lamborghini Aventador",350,690,690,6.5,12],["Ferrari F40",324,471,577,2.9,8],["Porsche 911 Turbo S",330,640,800,3.7,6],["Audi R8 V10",331,602,560,5.2,10],["Nissan GT-R",315,562,637,3.8,6],["Chevrolet Corvette Z06",314,661,623,5.5,8],["Ford GT",348,647,746,3.5,6],["Aston Martin DBS",340,715,900,5.2,12],["Pagani Huayra",370,720,1000,6.0,12],["Jaguar XJ220",341,542,644,3.5,6]],"car"],"fj":["Fighter Jets","✈️",["Top speed Mach","Ceiling m","Wingspan m","Length m","First flight"],[["F-22 Raptor",2.25,19800,13.6,18.9,1997],["F-35 Lightning II",1.6,15200,10.7,15.7,2006],["F-16 Fighting Falcon",2.0,15200,10.0,15.1,1974],["F-15 Eagle",2.5,19800,13.1,19.4,1972],["F/A-18 Super Hornet",1.8,15200,13.6,18.3,1995],["Eurofighter Typhoon",2.0,19800,11.0,16.0,1994],["Dassault Rafale",1.8,15800,10.9,15.3,1986],["Saab Gripen",2.0,15200,8.4,14.1,1988],["Sukhoi Su-27",2.35,19000,14.7,21.9,1977],["Sukhoi Su-57",2.0,20000,14.1,20.1,2010],["MiG-29",2.25,18000,11.4,17.3,1977],["MiG-25",2.83,20700,14.0,23.8,1964],["F-14 Tomcat",2.34,15200,19.5,19.1,1970],["F-4 Phantom II",2.23,18300,11.7,19.2,1958],["Chengdu J-20",2.0,20000,13.0,21.2,2011],["English Electric Lightning",2.0,18000,10.6,16.8,1954]],"aircraft"],"wa":["Wild Animals","🦁",["Weight kg","Speed km/h","Lifespan years","Length cm","Pregnancy months"],[["African elephant",6000,40,65,400,22],["Cheetah",50,110,12,130,3],["Lion",190,80,14,210,3],["Tiger",220,60,15,300,3],["Giraffe",1200,60,25,500,15],["Hippopotamus",1500,30,45,400,8],["White rhinoceros",2300,50,45,380,16],["Grizzly bear",270,55,25,200,8],["Gray wolf",40,60,13,130,2],["Red kangaroo",85,70,20,160,1],["Gorilla",160,40,40,170,9],["Saltwater crocodile",500,25,70,500,0.5],["Ostrich",110,70,40,210,0.5],["Zebra",300,65,25,230,12],["Orca",4000,56,60,700,16],["Blue whale",100000,50,85,2500,11]],""]};
+    for (const [id, [name, emoji, stats, cards, hint]] of Object.entries(REAL_DECKS)) {
+      DECK_META[id] = { name, emoji, stats, cards, hint, rules: `${cards.length} cards with approximate real figures. Highest number wins; ties go to the Center Pot.` };
+    }
+
     function hashNum(str) {
       let h = 2166136261;
       for (let i = 0; i < str.length; i++) {
@@ -827,6 +882,10 @@
 
     function buildDeck(deckId) {
       const meta = DECK_META[deckId];
+      if (meta.cards) return meta.cards.map(([name, ...stats], i) => {
+        PHOTO_SEARCH[name] = `${name} ${meta.hint}`;
+        return { id: i + 1, code: `#${i + 1}/${meta.cards.length}`, name, base: name, rarity: "REAL", hue: hashNum(name) % 360, stats };
+      });
       const pool = POOLS[deckId];
       const cards = [];
       let n = 0;
@@ -892,23 +951,63 @@
     }
 
     // ---------- FAN DECK SELECTOR ----------
-    const order = ["dl", "rl", "mc"];
-    function updateFan() {
-      const idx = order.indexOf(selectedDeck);
-      const left = order[(idx + 2) % 3];
-      const right = order[(idx + 1) % 3];
-      document.querySelectorAll(".deck-tile").forEach(tile => {
-        tile.classList.remove("pos-left", "pos-center", "pos-right");
-        if (tile.dataset.deck === selectedDeck) tile.classList.add("pos-center");
-        else if (tile.dataset.deck === left) tile.classList.add("pos-left");
-        else tile.classList.add("pos-right");
-      });
+    const fan = $("deckFan");
+    Object.entries(REAL_DECKS).forEach(([id, [name, emoji, , cards]]) => {
+      const tile = document.createElement("div");
+      tile.className = "deck-tile";
+      tile.dataset.deck = id;
+      tile.innerHTML = `<div class="deck-meta"><span class="deck-pill">${cards.length} CARDS</span></div><div class="deck-art emoji-art">${emoji}</div><div class="deck-title">${name}</div>`;
+      fan.appendChild(tile);
+    });
+    const tiles = () => Array.from(document.querySelectorAll(".deck-tile"));
+    function markDeck() {
+      tiles().forEach(t => t.classList.toggle("pos-center", t.dataset.deck === selectedDeck));
     }
-    document.querySelectorAll(".deck-tile").forEach(tile => {
-      tile.addEventListener("click", () => {
-        selectedDeck = tile.dataset.deck;
-        updateFan();
-      });
+    function updateFan() {
+      markDeck();
+      const t = tiles().find(x => x.dataset.deck === selectedDeck);
+      if (t && fan.scrollTo) fan.scrollTo({ left: t.offsetLeft - fan.offsetLeft - (fan.clientWidth - t.offsetWidth) / 2 });
+    }
+    tiles().forEach(t => t.addEventListener("click", () => { selectedDeck = t.dataset.deck; updateFan(); }));
+    let swipeTimer;
+    fan.addEventListener("scroll", () => {
+      clearTimeout(swipeTimer);
+      swipeTimer = setTimeout(() => {
+        if (!fan.clientWidth) return;
+        const mid = fan.getBoundingClientRect().left + fan.clientWidth / 2;
+        const off = t => { const r = t.getBoundingClientRect(); return Math.abs(r.left + r.width / 2 - mid); };
+        selectedDeck = tiles().sort((x, y) => off(x) - off(y))[0].dataset.deck;
+        markDeck();
+      }, 80);
+    });
+    setTimeout(updateFan, 0);
+
+    // ---------- PLAYER ICONS ----------
+    const COLORS = ["#00d2ff", "#ff6b00", "#22c55e", "#e879f9", "#facc15", "#f87171", "#818cf8", "#2dd4bf"];
+    const SHAPES = ['<circle cx="16" cy="16" r="15"/>', '<rect x="1" y="1" width="30" height="30" rx="6"/>',
+      '<path d="M16 0l14 8v16l-14 8-14-8V8z"/>', '<path d="M16 0l16 16-16 16L0 16z"/>'];
+    const avatar = (n = 0) => `<svg viewBox="0 0 32 32"><g fill="${COLORS[n % 8]}">${SHAPES[Math.floor(n / 8) % 4]}</g><g fill="#0f172a"><circle cx="16" cy="12" r="5"/><path d="M7 26c1-11 17-11 18 0z"/></g></svg>`;
+    let myAv = null;
+    try { myAv = JSON.parse(localStorage.getItem("snapstat-avatar")); } catch {}
+    if (!Number.isInteger(myAv)) myAv = Math.floor(Math.random() * 32);
+    const cleanAv = v => (Number.isInteger(v) && v >= 0 && v < 32 ? v : 0);
+
+    function renderPicker() {
+      const btn = (v, on) => `<button data-av="${v}" class="${on ? "on" : ""}" aria-label="Icon ${v + 1}">${avatar(v)}</button>`;
+      $("avatarPicker").innerHTML =
+        `<div class="picker">${COLORS.map((_, c) => btn(Math.floor(myAv / 8) * 8 + c, c === myAv % 8)).join("")}</div>` +
+        `<div class="picker">${SHAPES.map((_, h) => btn(h * 8 + myAv % 8, h === Math.floor(myAv / 8))).join("")}</div>`;
+    }
+    $("avatarPicker").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-av]");
+      if (!b) return;
+      myAv = Number(b.dataset.av);
+      try { localStorage.setItem("snapstat-avatar", myAv); } catch {}
+      const me = lobbyPlayers.find(p => p.id === myId);
+      if (me) me.av = myAv;
+      renderRoom();
+      if (isHost) broadcastRoster();
+      else if (sendAction) sendAction({ type: "HELLO", id: myId, name: myName, av: myAv });
     });
 
     // ---------- VIEW SWITCHING ----------
@@ -916,6 +1015,8 @@
       $("lobbyView").classList.toggle("active", name === "lobby");
       $("roomView").classList.toggle("active", name === "room");
       $("arenaView").classList.toggle("active", name === "arena");
+      if (name !== "arena") document.body.classList.remove("my-turn");
+      if (name === "lobby") setTimeout(updateFan, 0);
       $("btnHome").style.display = name !== "lobby" ? "grid" : "none";
       if (name !== "lobby") setExitButton();
       $("btnInvite").style.display = (mode === "p2p" && name !== "lobby") ? "grid" : "none";
@@ -1008,6 +1109,7 @@
 
     function renderRoom() {
       saveSession();
+      renderPicker();
       $("roomDeckLabel").textContent = `DECK: ${DECK_META[selectedDeck].name.toUpperCase()}`;
       $("roomViewCode").textContent = roomId || "SS-0000";
       $("qrRoomCodeDisplay").textContent = roomId || "SS-0000";
@@ -1022,7 +1124,7 @@
           div.className = "roster-slot filled" + (p.isHost ? " is-host" : "");
           const role = p.isHost ? "HOST" : (p.id === myId ? "YOU" : "READY");
           div.innerHTML = `
-            <div class="roster-avatar">${escapeHtml(p.name.charAt(0).toUpperCase())}</div>
+            <div class="roster-avatar">${avatar(p.av)}</div>
             <div class="roster-info">
               <div class="roster-name">${escapeHtml(p.name)}</div>
               <div class="roster-role">${role}</div>
@@ -1078,7 +1180,7 @@
       selectedDeck = deckId;
       updateFan();
       const full = shuffle(buildDeck(deckId), seed);
-      players = roster.map(p => ({ id: p.id, name: p.name, deck: [] }));
+      players = roster.map((p, i) => ({ id: p.id, name: p.name, av: p.av ?? (p.id === myId ? myAv : i), deck: [] }));
       // Deal evenly round-robin across all players
       full.forEach((card, idx) => {
         players[idx % players.length].deck.push(card);
@@ -1203,17 +1305,25 @@
       // Scoreboard
       const total = players.reduce((n, p) => n + p.deck.length, 0) + pot.length;
       const top = Math.max(...players.map(p => p.deck.length));
-      const colors = ["#00d2ff", "#ff6b00", "#22c55e", "#e879f9", "#facc15", "#f87171", "#818cf8", "#2dd4bf"];
-      $("playerStrip").innerHTML = players.map((p, i) => {
+      const board = $("playerStrip");
+      board.className = "board" + (players.length > 3 ? " many" : "");
+      board.style.gridTemplateColumns = `repeat(${Math.min(players.length, 4)},minmax(0,1fr))`;
+      board.innerHTML = players.map(p => {
         const n = p.deck.length;
         const turn = p.id === turnPlayerId && n > 0;
-        const tag = !n ? "OUT" : turn ? "▶ TURN" : n === top ? "👑" : "";
-        return `<div class="seat${turn ? " turn" : ""}${n ? "" : " out"}" style="--seat:${colors[i % colors.length]}">
-          <div class="seat-name">${escapeHtml(p.name)}${p.id === myId ? " (you)" : ""}</div>
-          <div class="seat-score"><span>${n}</span><span class="seat-tag">${tag}</span></div>
-          <div class="seat-bar"><i style="width:${total ? (n / total) * 100 : 0}%"></i></div>
+        const tag = !n ? "OUT" : turn ? "▶" : n === top ? "👑" : "";
+        return `<div class="seat${turn ? " turn" : ""}${n ? "" : " out"}" style="--seat:${COLORS[cleanAv(p.av) % 8]}">
+          ${avatar(cleanAv(p.av))}
+          <div class="seat-info">
+            <div class="seat-name">${p.id === myId ? "You" : escapeHtml(p.name)}</div>
+            <div class="seat-score"><span>${n}</span><span class="seat-tag">${tag}</span></div>
+            <div class="seat-bar"><i style="width:${total ? (n / total) * 100 : 0}%"></i></div>
+          </div>
         </div>`;
       }).join("");
+      const mine = turnPlayerId === myId && !revealed && alive.length > 1;
+      if (mine && !document.body.classList.contains("my-turn") && navigator.vibrate) navigator.vibrate(60);
+      document.body.classList.toggle("my-turn", mine);
 
       if (alive.length <= 1) {
         const champ = alive[0];
@@ -1250,7 +1360,7 @@
         $("myCardSlot").innerHTML = `
           <div class="tcg-card ${rClass}">
             <div class="card-top"><span>${card.code}</span><span class="card-rarity">${card.rarity}</span></div>
-            <div class="card-art" style="background:linear-gradient(135deg, hsla(${card.hue},70%,32%,0.55), hsla(${(card.hue+60)%360},65%,14%,0.9));">${cardSVG(card, selectedDeck)}</div>
+            <div class="card-art" style="background:linear-gradient(135deg, hsla(${card.hue},70%,32%,0.55), hsla(${(card.hue+60)%360},65%,14%,0.9));">${meta.emoji ? `<span class="emoji-art">${meta.emoji}</span>` : cardSVG(card, selectedDeck)}</div>
             <div class="card-name">${card.name}</div>
             <div class="stat-list">${statsHtml}</div>
           </div>
@@ -1382,7 +1492,7 @@
       location.hash = `#room=${roomId}`;
       lobbyPlayers = restore && hostFlag
         ? restore.lobbyPlayers
-        : [{ id: myId, name: myName, isHost: hostFlag }];
+        : [{ id: myId, name: myName, isHost: hostFlag, av: myAv }];
 
       renderQR(`${location.origin}${location.pathname}#room=${roomId}`);
       showView("room");
@@ -1415,7 +1525,7 @@
       };
       sendAction = (payload) =>
         client.publish(topic, JSON.stringify({ ...payload, from: myId }), { qos: 1 });
-      const sayHello = () => sendAction && sendAction({ type: "HELLO", id: myId, name: myName });
+      const sayHello = () => sendAction && sendAction({ type: "HELLO", id: myId, name: myName, av: myAv });
       const inGame = () => $("arenaView").classList.contains("active");
 
       client.on("connect", () => {
@@ -1452,10 +1562,12 @@
           if (!lobbyPlayers.some(p => p.id === data.from)) {
             if (lobbyPlayers.length >= MAX_PLAYERS) return;
             const name = String(data.name || "Player").slice(0, 20);
-            lobbyPlayers.push({ id: data.from, name, isHost: false });
+            lobbyPlayers.push({ id: data.from, name, isHost: false, av: cleanAv(data.av) });
             toast(`${name} joined!`);
             renderRoom();
           }
+          lobbyPlayers.find(p => p.id === data.from).av = cleanAv(data.av);
+          renderRoom();
           broadcastRoster();
         } else if (data.type === "ROSTER" && !isHost) {
           if (!data.players.some(p => p.id === myId)) return;
