@@ -1119,13 +1119,7 @@
         logMsg("info", "Calling joinRoom()", { appId: "snapstat-tcg-v1", roomId });
         p2pRoom = trysteroMod.joinRoom(
           { appId: "snapstat-tcg-v1" },
-          roomId,
-          {
-            onJoinError: (err) => {
-              logMsg("err", "Trystero onJoinError", err);
-              $("p2pStatus").textContent = "Peer connection failed (may need TURN server or different Wi-Fi).";
-            }
-          }
+          roomId
         );
 
         // Support both Trystero v0.25+ object API and legacy tuple API
