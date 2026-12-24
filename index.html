@@ -683,7 +683,7 @@
       <h2 id="rulesTitle">SnapStat Rules</h2>
       <p id="rulesBody"></p>
       <p><strong>Multiplayer (2–8 Players):</strong> Host creates a lobby, shares the QR code, and clicks <strong>START GAME</strong> once everyone has joined. Cards from the 108-card deck are dealt evenly across all players in the lobby.</p>
-      <p style="font-size:0.75rem; color:var(--accent); font-weight:800; text-align:center; margin-top:4px;">Version: <span id="appVersionBadge">v2.1.0</span></p>
+      <p style="font-size:0.75rem; color:var(--accent); font-weight:800; text-align:center; margin-top:4px;">Version: <span id="appVersionBadge">v2.2.0</span></p>
       <button class="btn btn-primary" id="btnCloseRules">GOT IT</button>
     </div>
   </div>
@@ -701,6 +701,7 @@
 
   <div class="toast" id="toast"></div>
 
+  <div id="verTag" style="position:fixed;right:8px;bottom:calc(4px + env(safe-area-inset-bottom,0px));font:11px monospace;opacity:.7;z-index:9999;pointer-events:none;"></div>
   <script>
     // ---------- LIVE CONSOLE LOGGER ----------
     const logs = [];
@@ -763,11 +764,14 @@
       catch { toast("Select log text manually"); }
     });
 
-    const APP_VERSION = "v2.1.0";
+    const APP_VERSION = "v2.2.0";
+    document.getElementById("verTag").textContent = APP_VERSION;
+    document.getElementById("appVersionBadge").textContent = APP_VERSION;
     logMsg("info", "SnapStat loaded", {
       version: APP_VERSION,
       url: location.href, protocol: location.protocol,
       hasCryptoSubtle: !!(window.crypto && window.crypto.subtle),
+      version: APP_VERSION,
       hasWebRTC: typeof window.RTCPeerConnection === "function"
     });
 
@@ -848,7 +852,10 @@
     let selectedDeck = "rl";
     let mode = "bot"; // "bot" | "p2p"
     let isHost = true;
-    let myId = "p-" + Math.random().toString(36).slice(2, 8);
+    const SESSION_KEY = "snapstat-session";
+    let saved = null;
+    try { saved = JSON.parse(sessionStorage.getItem(SESSION_KEY)); } catch {}
+    let myId = (saved && saved.myId) || "p-" + Math.random().toString(36).slice(2, 8);
     let myName = "";
     let roomId = null;
     let p2pRoom = null;
@@ -908,6 +915,8 @@
 
     function leaveAll() {
       closeRoom();
+      saved = null;
+      try { sessionStorage.removeItem(SESSION_KEY); } catch {}
       history.replaceState(null, "", location.pathname + location.search);
       lobbyPlayers = [];
       showView("lobby");
@@ -950,7 +959,16 @@
     });
 
     // ---------- WAITING ROOM UI ----------
+    function saveSession() {
+      if (mode !== "p2p" || !roomId) return;
+      try {
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify(
+          { myId, myName, roomId, isHost, lobbyPlayers, selectedDeck }));
+      } catch {}
+    }
+
     function renderRoom() {
+      saveSession();
       $("roomDeckLabel").textContent = `DECK: ${DECK_META[selectedDeck].name.toUpperCase()}`;
       $("roomViewCode").textContent = roomId || "SS-0000";
       $("qrRoomCodeDisplay").textContent = roomId || "SS-0000";
@@ -1226,22 +1244,28 @@
     // Every player must use the same broker.
     const BROKER_URL = "wss://broker.emqx.io:8084/mqtt";
     let helloTimer = null;
+    let connectTimer = null;
 
-    function connectLobby(targetRoom, hostFlag) {
+    function connectLobby(targetRoom, hostFlag, restore) {
       closeRoom();
       mode = "p2p";
       isHost = hostFlag;
-      myName = getDisplayName();
+      myName = restore ? restore.myName : getDisplayName();
       roomId = targetRoom.toUpperCase().replace(/[^A-Z0-9-]/g, "");
       location.hash = `#room=${roomId}`;
-      lobbyPlayers = [{ id: myId, name: myName, isHost: hostFlag }];
+      lobbyPlayers = restore && hostFlag
+        ? restore.lobbyPlayers
+        : [{ id: myId, name: myName, isHost: hostFlag }];
 
       renderQR(`${location.origin}${location.pathname}#room=${roomId}`);
       showView("room");
       renderRoom();
-      if (hostFlag) $("qrModal").classList.add("open");
+      if (hostFlag && !restore) $("qrModal").classList.add("open");
       const status = (t) => { $("roomStatusText").textContent = t; };
       status("Connecting…");
+      clearTimeout(connectTimer);
+      connectTimer = setTimeout(() =>
+        status("Can't reach the relay. Try another network."), 12000);
 
       if (!window.mqtt) {
         status("Could not load the network library. Check your connection and reload.");
@@ -1268,6 +1292,7 @@
       const inGame = () => $("arenaView").classList.contains("active");
 
       client.on("connect", () => {
+        clearTimeout(connectTimer);
         client.subscribe(topic, { qos: 1 }, (err) => {
           if (err) { logMsg("err", "Subscribe failed", String(err)); return; }
           logMsg("ok", "Connected to relay", { roomId, role: isHost ? "HOST" : "JOINER" });
@@ -1294,6 +1319,7 @@
         let data;
         try { data = JSON.parse(buf.toString()); } catch { return; }
         if (!data || !data.type || data.from === myId) return;
+        logMsg("info", "Received", { type: data.type, from: data.from });
 
         if (data.type === "HELLO" && isHost && !inGame()) {
           if (!lobbyPlayers.some(p => p.id === data.from)) {
@@ -1336,6 +1362,7 @@
 
     function closeRoom() {
       clearInterval(helloTimer);
+      clearTimeout(connectTimer);
       if (p2pRoom) p2pRoom.leave();
       p2pRoom = null;
       sendAction = null;
@@ -1360,7 +1387,7 @@
     $("btnJoin").addEventListener("click", () => {
       const code = $("joinCodeInput").value.trim().toUpperCase();
       if (!code) { toast("Enter a room code"); return; }
-      connectLobby(code, false);
+      connectLobby(/^\d{4}$/.test(code) ? "SS-" + code : code, false);
     });
 
     // Auto-join from QR URL hash
@@ -1368,7 +1395,10 @@
       const autoRoom = location.hash.replace("#room=", "").trim().toUpperCase();
       if (autoRoom) {
         $("joinCodeInput").value = autoRoom;
-        connectLobby(autoRoom, false);
+        const mine = saved && saved.roomId === autoRoom ? saved : null;
+        if (mine) selectedDeck = mine.selectedDeck;
+        if (mine) updateFan();
+        connectLobby(autoRoom, !!(mine && mine.isHost), mine);
       }
     }
   </script>
