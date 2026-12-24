@@ -682,6 +682,7 @@
       <h2 id="rulesTitle">SnapStat Rules</h2>
       <p id="rulesBody"></p>
       <p><strong>Multiplayer (2–8 Players):</strong> Host creates a lobby, shares the QR code, and clicks <strong>START GAME</strong> once everyone has joined. Cards from the 108-card deck are dealt evenly across all players in the lobby.</p>
+      <p style="font-size:0.75rem; color:var(--accent); font-weight:800; text-align:center; margin-top:4px;">Version: <span id="appVersionBadge">v2.1.0</span></p>
       <button class="btn btn-primary" id="btnCloseRules">GOT IT</button>
     </div>
   </div>
@@ -761,7 +762,9 @@
       catch { toast("Select log text manually"); }
     });
 
+    const APP_VERSION = "v2.1.0";
     logMsg("info", "SnapStat loaded", {
+      version: APP_VERSION,
       url: location.href, protocol: location.protocol,
       hasCryptoSubtle: !!(window.crypto && window.crypto.subtle),
       hasWebRTC: typeof window.RTCPeerConnection === "function"
