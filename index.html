@@ -414,6 +414,7 @@
       background: rgba(255,255,255,0.1); color: #fff;
     }
     .card-art {
+      position: relative; overflow: hidden;
       height: 76px; border-radius: 12px;
       display: grid; place-items: center;
       margin-bottom: 6px;
@@ -660,6 +661,7 @@
 
       <div class="arena-footer">
         <button class="btn btn-primary" id="btnNextRound" style="display:none;">NEXT CARD</button>
+        <button class="btn btn-ghost" id="btnExit">LEAVE GAME</button>
       </div>
     </section>
 
@@ -683,7 +685,7 @@
       <h2 id="rulesTitle">SnapStat Rules</h2>
       <p id="rulesBody"></p>
       <p><strong>Multiplayer (2–8 Players):</strong> Host creates a lobby, shares the QR code, and clicks <strong>START GAME</strong> once everyone has joined. Cards from the 108-card deck are dealt evenly across all players in the lobby.</p>
-      <p style="font-size:0.75rem; color:var(--accent); font-weight:800; text-align:center; margin-top:4px;">Version: <span id="appVersionBadge">v2.2.0</span></p>
+      <p style="font-size:0.75rem; color:var(--accent); font-weight:800; text-align:center; margin-top:4px;">Version: <span id="appVersionBadge">v2.3.0</span></p>
       <button class="btn btn-primary" id="btnCloseRules">GOT IT</button>
     </div>
   </div>
@@ -764,14 +766,13 @@
       catch { toast("Select log text manually"); }
     });
 
-    const APP_VERSION = "v2.2.0";
+    const APP_VERSION = "v2.3.0";
     document.getElementById("verTag").textContent = APP_VERSION;
     document.getElementById("appVersionBadge").textContent = APP_VERSION;
     logMsg("info", "SnapStat loaded", {
       version: APP_VERSION,
       url: location.href, protocol: location.protocol,
       hasCryptoSubtle: !!(window.crypto && window.crypto.subtle),
-      version: APP_VERSION,
       hasWebRTC: typeof window.RTCPeerConnection === "function"
     });
 
@@ -831,7 +832,7 @@
           const rarity = rarityRoll >= 92 ? "LEGEND" : rarityRoll >= 75 ? "EPIC" : rarityRoll >= 45 ? "RARE" : "COMMON";
           const bonus = rarity === "LEGEND" ? 18 : rarity === "EPIC" ? 10 : rarity === "RARE" ? 4 : 0;
           const stats = meta.stats.map((_, sIdx) => Math.min(99, ((seed >> (sIdx * 3)) % 68) + 25 + bonus));
-          cards.push({ id: n, code: `#${String(n).padStart(3, "0")}/108`, name: `${pool.b[j]} ${pool.a[i]}`, rarity, hue: seed % 360, stats });
+          cards.push({ id: n, code: `#${String(n).padStart(3, "0")}/108`, name: `${pool.b[j]} ${pool.a[i]}`, base: pool.a[i], rarity, hue: seed % 360, stats });
         }
       }
       return cards;
@@ -919,10 +920,42 @@
       try { sessionStorage.removeItem(SESSION_KEY); } catch {}
       history.replaceState(null, "", location.pathname + location.search);
       lobbyPlayers = [];
+      players = [];
+      pot = [];
+      revealed = false;
       showView("lobby");
     }
-    $("btnHome").addEventListener("click", leaveAll);
-    $("btnLeaveRoom").addEventListener("click", leaveAll);
+    $("btnHome").addEventListener("click", exitSession);
+    $("btnLeaveRoom").addEventListener("click", exitSession);
+    $("btnExit").addEventListener("click", exitSession);
+
+    // Host: ends the session for everyone. Player: leaves, others carry on.
+    function exitSession() {
+      const inArena = $("arenaView").classList.contains("active");
+      const hosting = mode === "p2p" && isHost;
+      if (inArena && alivePlayers().length > 1 &&
+          !confirm(hosting ? "End the session for everyone?" : "Leave this game?")) return;
+      if (sendAction) sendAction({ type: hosting ? "END" : "QUIT" });
+      leaveAll();
+    }
+
+    // Runs on every remaining device, so all stay in step
+    function removePlayer(id) {
+      lobbyPlayers = lobbyPlayers.filter(p => p.id !== id);
+      const gone = getPlayer(id);
+      if (!gone) return;
+      pot.push(...gone.deck);
+      players = players.filter(p => p.id !== id);
+      const alive = alivePlayers();
+      if (revealed) {
+        const max = Math.max(...alive.map(p => p.deck[0].stats[chosenStat]));
+        roundWinnerIds = alive.filter(p => p.deck[0].stats[chosenStat] === max).map(p => p.id);
+        if (roundWinnerIds.length === 1) turnPlayerId = roundWinnerIds[0];
+      }
+      if (alive.length && !alive.some(p => p.id === turnPlayerId)) turnPlayerId = alive[0].id;
+      toast(`${gone.name} left the game`);
+      renderArena();
+    }
 
     // ---------- RULES MODAL ----------
     $("btnRules").addEventListener("click", () => {
@@ -1074,9 +1107,71 @@
       return `<svg width="56" height="52" viewBox="0 0 80 80"><rect x="10" y="10" width="60" height="60" rx="8" fill="${c1}" stroke="${c2}" stroke-width="5"/><rect x="22" y="26" width="12" height="12" fill="#0f172a"/><rect x="46" y="26" width="12" height="12" fill="#0f172a"/><rect x="30" y="44" width="20" height="12" fill="#0f172a"/></svg>`;
     }
 
+    // ---------- CARD PHOTOS ----------
+    // Aircraft and hubs: freely licensed photos from Wikimedia Commons.
+    // Other cards: add your own files here, e.g. "Creeper": "images/creeper.jpg"
+    const CUSTOM_PHOTOS = {};
+    const PHOTO_SEARCH = {
+      "A350-900": "Delta Airbus A350-900", "A330-900": "Delta Airbus A330-900",
+      "A321neo": "Delta Airbus A321neo", "A220-300": "Delta Airbus A220-300",
+      "767-400": "Delta Boeing 767-400", "757-300": "Delta Boeing 757-300",
+      "737-900": "Delta Boeing 737-900",
+      "ATL Hub": "Atlanta airport aerial", "DTW Hub": "Detroit Metropolitan airport terminal",
+      "MSP Hub": "Minneapolis Saint Paul airport terminal", "SEA Hub": "Seattle Tacoma airport aerial",
+      "JFK Hub": "John F. Kennedy airport terminal"
+    };
+    const photoCache = {};
+
+    function findPhoto(base) {
+      if (CUSTOM_PHOTOS[base]) return Promise.resolve({ src: CUSTOM_PHOTOS[base] });
+      if (!PHOTO_SEARCH[base]) return Promise.resolve(null);
+      if (!photoCache[base]) {
+        const q = new URLSearchParams({
+          action: "query", format: "json", origin: "*", generator: "search",
+          gsrnamespace: "6", gsrlimit: "1", gsrsearch: `${PHOTO_SEARCH[base]} filetype:bitmap`,
+          prop: "imageinfo", iiprop: "url|extmetadata", iiurlwidth: "500"
+        });
+        photoCache[base] = fetch(`https://commons.wikimedia.org/w/api.php?${q}`)
+          .then(r => r.json())
+          .then(j => {
+            const info = Object.values(j.query.pages)[0].imageinfo[0];
+            const meta = info.extmetadata || {};
+            const text = k => String((meta[k] && meta[k].value) || "").replace(/<[^>]*>/g, "").trim();
+            return {
+              src: info.thumburl, page: info.descriptionurl,
+              credit: [text("Artist"), text("LicenseShortName")].filter(Boolean).join(" · ")
+            };
+          })
+          .catch(e => { delete photoCache[base]; logMsg("warn", "Photo lookup failed", base); return null; });
+      }
+      return photoCache[base];
+    }
+
+    // The drawn art stays as the fallback until a photo loads
+    function addPhoto(card, box) {
+      if (!box) return;
+      findPhoto(card.base).then(photo => {
+        if (!photo) return;
+        const img = new Image();
+        img.alt = card.base;
+        img.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;";
+        img.onload = () => {
+          box.appendChild(img);
+          if (!photo.page) return;
+          const a = document.createElement("a");
+          a.href = photo.page; a.target = "_blank"; a.rel = "noopener";
+          a.textContent = photo.credit || "Wikimedia Commons";
+          a.style.cssText = "position:absolute;left:0;right:0;bottom:0;font-size:9px;color:#fff;background:rgba(0,0,0,.6);padding:1px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
+          box.appendChild(a);
+        };
+        img.src = photo.src;
+      });
+    }
+
     function renderArena() {
       const me = getPlayer(myId);
       const alive = alivePlayers();
+      $("btnExit").textContent = mode === "p2p" && isHost ? "END SESSION" : "LEAVE GAME";
       $("myHudLabel").textContent = me ? me.name.toUpperCase() : "YOU";
       $("myCount").textContent = me ? me.deck.length : 0;
       $("potCount").textContent = pot.length;
@@ -1133,6 +1228,8 @@
       } else {
         $("myCardSlot").innerHTML = `<div class="status-banner lose">You are eliminated — spectating!</div>`;
       }
+
+      if (me && me.deck.length > 0) addPhoto(me.deck[0], $("myCardSlot").querySelector(".card-art"));
 
       document.querySelectorAll("[data-stat]").forEach(btn => {
         btn.addEventListener("click", () => pickStat(Number(btn.dataset.stat), true));
@@ -1341,11 +1438,18 @@
           if (!data.players.some(p => p.id === myId)) return;
           clearInterval(helloTimer);
           $("qrModal").classList.remove("open");
+          lobbyPlayers = data.players;
           startMatch(data.deckId, data.seed, data.players);
         } else if (data.type === "PICK" && inGame() && data.from === turnPlayerId) {
           pickStat(data.idx, false);
         } else if (data.type === "NEXT" && inGame() && getPlayer(data.from)) {
           nextRound(false);
+        } else if (data.type === "QUIT") {
+          if (inGame()) removePlayer(data.from);
+        } else if (data.type === "END" && !isHost) {
+          if (!lobbyPlayers.some(p => p.isHost && p.id === data.from)) return;
+          leaveAll();
+          toast("The host ended the session");
         } else if (data.type === "BYE") {
           const gone = lobbyPlayers.find(p => p.id === data.from);
           if (!gone) return;
