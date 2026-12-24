@@ -1262,8 +1262,27 @@
       }
 
       try {
+        // Clean up any previous room before creating/joining a new one
+        if (p2pRoom && typeof p2pRoom.leave === "function") {
+          logMsg("info", "Leaving previous room before switching", roomId);
+          try { p2pRoom.leave(); } catch {}
+          p2pRoom = null;
+          sendAction = null;
+        }
+
         // Trystero v0.27.0 strictly takes 2 args
-        p2pRoom = trysteroMod.joinRoom({ appId: "snapstat-tcg-v1" }, roomId);
+        p2pRoom = trysteroMod.joinRoom(
+          {
+            appId: "snapstat-tcg-v1",
+            rtcConfig: {
+              iceServers: [
+                { urls: "stun:stun.l.google.com:19302" },
+                { urls: "stun:stun1.l.google.com:19302" }
+              ]
+            }
+          },
+          roomId
+        );
         const action = p2pRoom.makeAction("game");
         let onMsg;
         if (Array.isArray(action)) {
