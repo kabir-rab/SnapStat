@@ -598,6 +598,15 @@
 
     .console-panel{display:none}
     .console-panel.open{display:flex;position:fixed;left:0;right:0;bottom:0;max-width:480px;margin:0 auto;max-height:55vh;z-index:90;box-shadow:0 -12px 30px #000}
+    /* v2.7 result pop-up */
+    #resultOverlay{display:none;position:fixed;inset:0;z-index:60;align-items:flex-end;justify-content:center;padding:12px 12px 24px;background:rgba(5,8,18,.45);backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px)}
+    #resultOverlay.open{display:flex}
+    .sheet{width:100%;max-width:440px;max-height:90dvh;display:flex;flex-direction:column;gap:10px;padding:14px;background:#111a30;border:1px solid #2b3a55;border-radius:18px}
+    .sheet h3{text-align:center;margin:0}
+    #resultOverlay #revealBoard{max-height:none;min-height:0;overflow-y:auto;grid-template-columns:1fr 1fr;gap:6px}
+    #resultOverlay .reveal-tile{padding:5px}
+    #resultOverlay .r-val{font-size:1.15rem}
+    #resultOverlay .arena-footer{position:static;display:flex;justify-content:center;margin:0}
   </style>
 </head>
 <body>
@@ -713,11 +722,7 @@
       <div class="status-banner" id="statusBanner">Your turn — pick a stat!</div>
 
       <div class="arena-my-card" id="myCardSlot"></div>
-      <div class="reveal-board" id="revealBoard" style="display:none;"></div>
 
-      <div class="arena-footer">
-        <button class="fab" id="btnNextRound" style="display:none;"></button>
-      </div>
     </section>
 
     <!-- LIVE DEBUG CONSOLE -->
@@ -740,7 +745,7 @@
       <h2 id="rulesTitle">SnapStat Rules</h2>
       <p id="rulesBody"></p>
       <p><strong>Multiplayer (2–8 Players):</strong> Host creates a lobby, shares the QR code, and clicks <strong>START GAME</strong> once everyone has joined. Cards from the 108-card deck are dealt evenly across all players in the lobby.</p>
-      <p style="font-size:0.75rem; color:var(--accent); font-weight:800; text-align:center; margin-top:4px;">Version: <span id="appVersionBadge">v2.5.0</span></p>
+      <p style="font-size:0.75rem; color:var(--accent); font-weight:800; text-align:center; margin-top:4px;">Version: <span id="appVersionBadge">v2.7.0</span></p>
       <button class="btn btn-primary" id="btnCloseRules">GOT IT</button>
     </div>
   </div>
@@ -758,6 +763,15 @@
 
   <div class="toast" id="toast"></div>
 
+  <div id="resultOverlay" role="dialog" aria-modal="true" aria-labelledby="resultTitle">
+    <div class="sheet">
+      <h3 id="resultTitle"></h3>
+      <div class="reveal-board" id="revealBoard" style="display:none;"></div>
+      <div class="arena-footer">
+        <button class="fab" id="btnNextRound" style="display:none;"></button>
+      </div>
+    </div>
+  </div>
   <div id="verTag" style="position:fixed;right:8px;bottom:calc(4px + env(safe-area-inset-bottom,0px));font:11px monospace;opacity:.7;z-index:9999;pointer-events:none;"></div>
   <script>
     // ---------- LIVE CONSOLE LOGGER ----------
@@ -822,7 +836,7 @@
       catch { toast("Select log text manually"); }
     });
 
-    const APP_VERSION = "v2.5.0";
+    const APP_VERSION = "v2.7.0";
     document.getElementById("verTag").textContent = APP_VERSION;
     document.getElementById("appVersionBadge").textContent = APP_VERSION;
     logMsg("info", "SnapStat loaded", {
@@ -1015,7 +1029,10 @@
       $("lobbyView").classList.toggle("active", name === "lobby");
       $("roomView").classList.toggle("active", name === "room");
       $("arenaView").classList.toggle("active", name === "arena");
-      if (name !== "arena") document.body.classList.remove("my-turn");
+      if (name !== "arena") {
+        document.body.classList.remove("my-turn");
+        $("resultOverlay").classList.remove("open");
+      }
       if (name === "lobby") setTimeout(updateFan, 0);
       $("btnHome").style.display = name !== "lobby" ? "grid" : "none";
       if (name !== "lobby") setExitButton();
@@ -1311,7 +1328,7 @@
       board.innerHTML = players.map(p => {
         const n = p.deck.length;
         const turn = p.id === turnPlayerId && n > 0;
-        const tag = !n ? "OUT" : turn ? "▶" : n === top ? "👑" : "";
+        const tag = !n ? "OUT" : turn ? "▶" : n === top && players.filter(x => x.deck.length === top).length === 1 ? "👑" : "";
         return `<div class="seat${turn ? " turn" : ""}${n ? "" : " out"}" style="--seat:${COLORS[cleanAv(p.av) % 8]}">
           ${avatar(cleanAv(p.av))}
           <div class="seat-info">
@@ -1413,6 +1430,8 @@
         setFab("M5 12h14M13 5l7 7-7 7", "Next card");
         $("btnNextRound").onclick = () => nextRound(true);
       }
+      $("resultTitle").textContent = banner.textContent;
+      $("resultOverlay").classList.toggle("open", revealed);
     }
 
     function pickStat(idx, broadcast) {
